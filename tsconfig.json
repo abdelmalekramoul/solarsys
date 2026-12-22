@@ -18,6 +18,7 @@
     "src/ui/jsx.ts",
     "src/ui/Panels.tsx",
     "src/ui/ExplorePanel.tsx",
+      "src/ui/SunPanel.tsx",
     "src/earth/textures.ts",
     "src/core/constants.ts",
     "src/moon/terrain.ts",
@@ -42,6 +43,8 @@
     "src/space/rocks.ts",
     "src/game/controls.ts",
     "src/game/hud.ts",
-    "src/game/loop.ts"
+    "src/atmosphere/model.ts",
+      "src/atmosphere/sunView.ts",
+      "src/game/loop.ts"
   ]
 }

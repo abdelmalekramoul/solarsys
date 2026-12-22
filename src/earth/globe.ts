@@ -1,5 +1,5 @@
 const earth=new THREE.Group();scene.add(earth);
-const halo=new THREE.Mesh(new THREE.SphereGeometry(RE+2e5,128,96),new THREE.ShaderMaterial({uniforms:{sunDir:EU.sunDir,camE},vertexShader:SKYVS,fragmentShader:SKYFS,transparent:true,depthWrite:false,side:THREE.BackSide}));
+const halo=new THREE.Mesh(new THREE.SphereGeometry(RE+2e5,128,96),new THREE.ShaderMaterial({uniforms:{sunDir:EU.sunDir,camE},vertexShader:SKYVS,fragmentShader:SKYFS,transparent:true,depthWrite:false,side:THREE.BackSide,premultipliedAlpha:true}));
 halo.frustumCulled=false;earth.add(halo);
 
 // the small built-in height map, used until (or unless) detailed terrain arrives

@@ -13,7 +13,7 @@ function drawnElev(mx,my){
 const bodyDir=(lat,lon)=>{const a=lat*DEG,o=lon*DEG,c=Math.cos(a);return new V3(c*Math.cos(o),Math.sin(a),-c*Math.sin(o))};
 function toLatLon(v){const r=v.length();return{lat:Math.asin(Math.max(-1,Math.min(1,v.y/r)))/DEG,lon:Math.atan2(-v.z,v.x)/DEG,r}}
 function tileMaterial(off){
-  return new THREE.ShaderMaterial({vertexShader:TVS,fragmentShader:TFS,uniforms:{sunDir:EU.sunDir,camE,camAlt,shipInv,shipSun,shipOn,time:EU.time,topo:EU.topo,clouds:EU.clouds,night:EU.night,cloud:EU.cloud,water:EU.water,
+  return new THREE.ShaderMaterial({vertexShader:TVS,fragmentShader:TFS,uniforms:{sunDir:EU.sunDir,camE,camAlt,shipInv,shipSun,shipOn,sunTint,airK,time:EU.time,topo:EU.topo,clouds:EU.clouds,night:EU.night,cloud:EU.cloud,water:EU.water,
     map:{value:EU.day.value},useBase:{value:1},grain:{value:1},uvT:{value:new THREE.Vector4(0,0,1,0)},off:{value:off}}});
 }
 const mod4k=v=>((v%4096)+4096)%4096;

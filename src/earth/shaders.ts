@@ -4,6 +4,7 @@ const DEM_URL=(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/
 const G=32,ZMIN=2,ZMAX=19,MLAT=85.05112878;
 const camE={value:new V3()},camAlt={value:1e9};
 const shipInv={value:new THREE.Matrix3()},shipSun={value:new V3()},shipOn={value:0};
+const sunTint={value:new V3(1,1,1)},airK={value:1};
 const ATMO=`
 uniform vec3 sunDir,camE;
 const float RG=6378137.,RT=6478137.;
@@ -26,7 +27,7 @@ void main(){
 const TFS=`#include <logdepthbuf_pars_fragment>
 uniform sampler2D map,night,cloud,water;uniform float time,topo,useBase,grain,camAlt,clouds;
 varying vec2 st,tuv;varying vec3 N,Ng,W,P,S;varying float el;
-uniform mat3 shipInv;uniform vec3 shipSun;uniform float shipOn;
+uniform mat3 shipInv;uniform vec3 shipSun;uniform float shipOn;uniform vec3 sunTint;uniform float airK;
 float wing(vec2 q,float soft){float a=abs(q.x);
   float te=a<4.?mix(10.5,7.9,a/4.):a<8.?mix(7.9,10.5,(a-4.)/4.):a<15.?mix(10.5,5.95,(a-8.)/7.):a<24.?mix(5.95,11.8,(a-15.)/9.):mix(11.8,7.,(a-24.)/2.2);
   float le=-10.5+a*.65;return smoothstep(-soft,soft,q.y-le)*smoothstep(-soft,soft,te-q.y)*smoothstep(-soft,soft,26.2-a);}
@@ -64,6 +65,7 @@ void main(){
   c+=vec3(1.,.9,.7)*pow(max(dot(reflect(-sunDir,Ng),V),0.),80.)*sea*.5*lit*smoothstep(2e3,4e4,camAlt);
   float cl=topo>.5?0.:texture2D(cloud,st+vec2(time*.000002,0.)).a*clouds;
   c=mix(c,vec3(max(flatL,0.)*1.05+.02),cl*.85);
+  c*=sunTint;
   c+=texture2D(night,st).rgb*(1.-lit)*(1.-cl*.8)*1.1;
   if(shipOn>.5&&length(S)<3000.){
     vec3 l=shipInv*S;
@@ -73,7 +75,7 @@ void main(){
   // air between the eye and the ground
   float tau=0.;for(int i=0;i<6;i++){float t=(float(i)+.5)/6.;tau+=dens(camE-V*dist*t);}
   tau*=min(dist,4e5)/6./110000.;
-  float haze=1.-exp(-tau);
+  float haze=(1.-exp(-tau))*airK;
   c=mix(c,mix(vec3(.3,.52,.9),vec3(.7,.8,.95),haze)*smoothstep(-.15,.25,flatL),haze);
   gl_FragColor=vec4(c,1.);
 }`;
@@ -84,18 +86,28 @@ varying vec3 W;void main(){vec4 w=modelMatrix*vec4(position,1.);W=w.xyz-cameraPo
 }`;
 const SKYFS=`#include <logdepthbuf_pars_fragment>
 varying vec3 W;${ATMO}
+const vec3 BR=vec3(5.8e-6,13.5e-6,33.1e-6),BO=vec3(.65e-6,1.88e-6,.085e-6);
 void main(){
   #include <logdepthbuf_fragment>
   vec3 d=normalize(W);float b=dot(camE,d),r=length(camE);
   float disc=b*b-(r-RT)*(r+RT);if(disc<0.)discard;
   float t0=max(0.,-b-sqrt(disc)),t1=-b+sqrt(disc);if(t1<=t0)discard;
-  float tau=0.,day=0.,prev=0.;
+  float nu=dot(d,sunDir),g=.76;
+  float pr=.0597*(1.+nu*nu),pm=.0796*(1.-g*g)/pow(1.+g*g-2.*g*nu,1.5);
+  vec3 sum=vec3(0.),tv=vec3(0.);float prev=0.;
   for(int i=1;i<=24;i++){
-    float f=float(i)/24.,cur=(t1-t0)*f*f,mid=t0+(cur+prev)*.5;
-    vec3 p=camE+d*mid;float a=dens(p)*(cur-prev);tau+=a;day+=a*smoothstep(-.2,.25,dot(normalize(p),sunDir));prev=cur;
+    float f=float(i)/24.,cur=(t1-t0)*f*f,ds=cur-prev;
+    vec3 p=camE+d*(t0+(cur+prev)*.5);prev=cur;
+    float h=max(length(p)-RG,0.),hr=exp(-h/8500.),hm=exp(-h/1200.);
+    vec3 ext=(BR*hr+vec3(4.4e-6*hm))*ds;tv+=ext*.5;
+    // sunlight that survives the trip down to this point
+    float mu=dot(normalize(p),sunDir),dip=-sqrt(max(0.,1.-pow(RG/(RG+h),2.)));
+    float z=degrees(acos(clamp(mu,-1.,1.))),am=1./(max(mu,0.)+.15*pow(max(93.885-z,1.),-1.253));
+    vec3 ts=(BR*8500.*hr+BO*15000.+vec3(4.4e-6*1200.*hm))*am;
+    sum+=exp(-tv-ts)*(BR*hr*pr+vec3(4e-6*hm*pm))*ds*smoothstep(dip-.08,dip+.02,mu);
+    tv+=ext*.5;
   }
-  day/=max(tau,1e-3);
-  float a=1.-exp(-tau/3000.);
-  vec3 col=mix(vec3(.16,.38,.82),vec3(.68,.82,1.),smoothstep(.65,1.,a));
-  gl_FragColor=vec4(col*day,a*smoothstep(0.,.25,day));
+  vec3 col=1.-exp(-sum*32.);
+  float a=clamp(dot(col,vec3(.25,.55,.2))*2.2,0.,1.);
+  gl_FragColor=vec4(col,a);
 }`;

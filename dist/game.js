@@ -91,6 +91,13 @@ function ExplorePanel(places) {
             labels.map(([action, text]) => h("button", { "data-a": action }, text))),
         h("div", { class: "gvHint" }, "Drag to move \u00B7 scroll or pinch to zoom \u00B7 right-drag or Shift-drag to tilt and turn")));
 }
+// The "Sunlight here" panel, shown near Earth
+function SunPanel() {
+    const buttons = [['look', 'Look at Sun (Y)'], ['air', 'Air: on (P)'], ['hour', '+1 hour'], ['min', '+10 min']];
+    return (h("div", { class: "box", id: "sunPanel" },
+        h("div", { id: "sunText" }),
+        h("div", { class: "gvRow" }, buttons.map(([action, text]) => h("button", { "data-s": action }, text)))));
+}
 // Built-in low-detail Earth maps, used until the live tiles arrive
 const EARTH_MAPS = {
     day: 'textures/day.jpg',
@@ -1221,6 +1228,7 @@ const DEM_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terr
 const G = 32, ZMIN = 2, ZMAX = 19, MLAT = 85.05112878;
 const camE = { value: new V3() }, camAlt = { value: 1e9 };
 const shipInv = { value: new THREE.Matrix3() }, shipSun = { value: new V3() }, shipOn = { value: 0 };
+const sunTint = { value: new V3(1, 1, 1) }, airK = { value: 1 };
 const ATMO = `
 uniform vec3 sunDir,camE;
 const float RG=6378137.,RT=6478137.;
@@ -1243,7 +1251,7 @@ void main(){
 const TFS = `#include <logdepthbuf_pars_fragment>
 uniform sampler2D map,night,cloud,water;uniform float time,topo,useBase,grain,camAlt,clouds;
 varying vec2 st,tuv;varying vec3 N,Ng,W,P,S;varying float el;
-uniform mat3 shipInv;uniform vec3 shipSun;uniform float shipOn;
+uniform mat3 shipInv;uniform vec3 shipSun;uniform float shipOn;uniform vec3 sunTint;uniform float airK;
 float wing(vec2 q,float soft){float a=abs(q.x);
   float te=a<4.?mix(10.5,7.9,a/4.):a<8.?mix(7.9,10.5,(a-4.)/4.):a<15.?mix(10.5,5.95,(a-8.)/7.):a<24.?mix(5.95,11.8,(a-15.)/9.):mix(11.8,7.,(a-24.)/2.2);
   float le=-10.5+a*.65;return smoothstep(-soft,soft,q.y-le)*smoothstep(-soft,soft,te-q.y)*smoothstep(-soft,soft,26.2-a);}
@@ -1281,6 +1289,7 @@ void main(){
   c+=vec3(1.,.9,.7)*pow(max(dot(reflect(-sunDir,Ng),V),0.),80.)*sea*.5*lit*smoothstep(2e3,4e4,camAlt);
   float cl=topo>.5?0.:texture2D(cloud,st+vec2(time*.000002,0.)).a*clouds;
   c=mix(c,vec3(max(flatL,0.)*1.05+.02),cl*.85);
+  c*=sunTint;
   c+=texture2D(night,st).rgb*(1.-lit)*(1.-cl*.8)*1.1;
   if(shipOn>.5&&length(S)<3000.){
     vec3 l=shipInv*S;
@@ -1290,7 +1299,7 @@ void main(){
   // air between the eye and the ground
   float tau=0.;for(int i=0;i<6;i++){float t=(float(i)+.5)/6.;tau+=dens(camE-V*dist*t);}
   tau*=min(dist,4e5)/6./110000.;
-  float haze=1.-exp(-tau);
+  float haze=(1.-exp(-tau))*airK;
   c=mix(c,mix(vec3(.3,.52,.9),vec3(.7,.8,.95),haze)*smoothstep(-.15,.25,flatL),haze);
   gl_FragColor=vec4(c,1.);
 }`;
@@ -1301,24 +1310,34 @@ varying vec3 W;void main(){vec4 w=modelMatrix*vec4(position,1.);W=w.xyz-cameraPo
 }`;
 const SKYFS = `#include <logdepthbuf_pars_fragment>
 varying vec3 W;${ATMO}
+const vec3 BR=vec3(5.8e-6,13.5e-6,33.1e-6),BO=vec3(.65e-6,1.88e-6,.085e-6);
 void main(){
   #include <logdepthbuf_fragment>
   vec3 d=normalize(W);float b=dot(camE,d),r=length(camE);
   float disc=b*b-(r-RT)*(r+RT);if(disc<0.)discard;
   float t0=max(0.,-b-sqrt(disc)),t1=-b+sqrt(disc);if(t1<=t0)discard;
-  float tau=0.,day=0.,prev=0.;
+  float nu=dot(d,sunDir),g=.76;
+  float pr=.0597*(1.+nu*nu),pm=.0796*(1.-g*g)/pow(1.+g*g-2.*g*nu,1.5);
+  vec3 sum=vec3(0.),tv=vec3(0.);float prev=0.;
   for(int i=1;i<=24;i++){
-    float f=float(i)/24.,cur=(t1-t0)*f*f,mid=t0+(cur+prev)*.5;
-    vec3 p=camE+d*mid;float a=dens(p)*(cur-prev);tau+=a;day+=a*smoothstep(-.2,.25,dot(normalize(p),sunDir));prev=cur;
+    float f=float(i)/24.,cur=(t1-t0)*f*f,ds=cur-prev;
+    vec3 p=camE+d*(t0+(cur+prev)*.5);prev=cur;
+    float h=max(length(p)-RG,0.),hr=exp(-h/8500.),hm=exp(-h/1200.);
+    vec3 ext=(BR*hr+vec3(4.4e-6*hm))*ds;tv+=ext*.5;
+    // sunlight that survives the trip down to this point
+    float mu=dot(normalize(p),sunDir),dip=-sqrt(max(0.,1.-pow(RG/(RG+h),2.)));
+    float z=degrees(acos(clamp(mu,-1.,1.))),am=1./(max(mu,0.)+.15*pow(max(93.885-z,1.),-1.253));
+    vec3 ts=(BR*8500.*hr+BO*15000.+vec3(4.4e-6*1200.*hm))*am;
+    sum+=exp(-tv-ts)*(BR*hr*pr+vec3(4e-6*hm*pm))*ds*smoothstep(dip-.08,dip+.02,mu);
+    tv+=ext*.5;
   }
-  day/=max(tau,1e-3);
-  float a=1.-exp(-tau/3000.);
-  vec3 col=mix(vec3(.16,.38,.82),vec3(.68,.82,1.),smoothstep(.65,1.,a));
-  gl_FragColor=vec4(col*day,a*smoothstep(0.,.25,day));
+  vec3 col=1.-exp(-sum*32.);
+  float a=clamp(dot(col,vec3(.25,.55,.2))*2.2,0.,1.);
+  gl_FragColor=vec4(col,a);
 }`;
 const earth = new THREE.Group();
 scene.add(earth);
-const halo = new THREE.Mesh(new THREE.SphereGeometry(RE + 2e5, 128, 96), new THREE.ShaderMaterial({ uniforms: { sunDir: EU.sunDir, camE }, vertexShader: SKYVS, fragmentShader: SKYFS, transparent: true, depthWrite: false, side: THREE.BackSide }));
+const halo = new THREE.Mesh(new THREE.SphereGeometry(RE + 2e5, 128, 96), new THREE.ShaderMaterial({ uniforms: { sunDir: EU.sunDir, camE }, vertexShader: SKYVS, fragmentShader: SKYFS, transparent: true, depthWrite: false, side: THREE.BackSide, premultipliedAlpha: true }));
 halo.frustumCulled = false;
 earth.add(halo);
 // the small built-in height map, used until (or unless) detailed terrain arrives
@@ -1447,7 +1466,7 @@ function drawnElev(mx, my) {
 const bodyDir = (lat, lon) => { const a = lat * DEG, o = lon * DEG, c = Math.cos(a); return new V3(c * Math.cos(o), Math.sin(a), -c * Math.sin(o)); };
 function toLatLon(v) { const r = v.length(); return { lat: Math.asin(Math.max(-1, Math.min(1, v.y / r))) / DEG, lon: Math.atan2(-v.z, v.x) / DEG, r }; }
 function tileMaterial(off) {
-    return new THREE.ShaderMaterial({ vertexShader: TVS, fragmentShader: TFS, uniforms: { sunDir: EU.sunDir, camE, camAlt, shipInv, shipSun, shipOn, time: EU.time, topo: EU.topo, clouds: EU.clouds, night: EU.night, cloud: EU.cloud, water: EU.water,
+    return new THREE.ShaderMaterial({ vertexShader: TVS, fragmentShader: TFS, uniforms: { sunDir: EU.sunDir, camE, camAlt, shipInv, shipSun, shipOn, sunTint, airK, time: EU.time, topo: EU.topo, clouds: EU.clouds, night: EU.night, cloud: EU.cloud, water: EU.water,
             map: { value: EU.day.value }, useBase: { value: 1 }, grain: { value: 1 }, uvT: { value: new THREE.Vector4(0, 0, 1, 0) }, off: { value: off } } });
 }
 const mod4k = v => ((v % 4096) + 4096) % 4096;
@@ -2362,6 +2381,189 @@ for (let i = 0; i < 60; i++) {
 }
 say('Press H to start the engines.');
 let last = performance.now(), tick = 0;
+// ---------- what Earth's air does to sunlight ----------
+// Extinction per metre at sea level for red, green and blue (about 680, 550 and 440 nm)
+const RAYLEIGH = [5.8e-6, 13.5e-6, 33.1e-6]; // air molecules, scale height 8.5 km
+const OZONE = [0.65e-6, 1.88e-6, 0.085e-6]; // ozone layer, 10 to 40 km up
+const MIE = 4.4e-6; // haze and dust, scale height 1.2 km
+// Walk from the observer towards the Sun and add up everything in the way.
+// h = observer height in metres, mu = cosine of the Sun's angle from straight up
+function sunlightAt(h, mu) {
+    const r0 = RE + Math.max(0, h), top = RE + 100e3, b = r0 * mu;
+    const ground = mu < 0 && r0 * r0 * (1 - mu * mu) < RE * RE; // the planet itself is in the way
+    const disc = b * b - (r0 * r0 - top * top);
+    let air = 0, haze = 0, o3 = 0, high = 0;
+    if (disc > 0 && !ground) {
+        const t0 = Math.max(0, -b - Math.sqrt(disc)), t1 = -b + Math.sqrt(disc);
+        for (let i = 0, prev = t0; i < 200 && t1 > t0; i++) {
+            const next = t0 + (t1 - t0) * Math.pow((i + 1) / 200, 2), ds = next - prev;
+            const t = (prev + next) / 2, z = Math.sqrt(r0 * r0 + t * t + 2 * b * t) - RE;
+            air += Math.exp(-z / 8500) * ds;
+            haze += Math.exp(-z / 1200) * ds;
+            o3 += Math.max(0, 1 - Math.abs(z - 25e3) / 15e3) * ds;
+            high += Math.exp(-z / 8500) * ds;
+            prev = next;
+        }
+    }
+    const pass = (tau) => (ground ? 0 : Math.exp(-tau));
+    const airmass = air / 8500, ozone = o3 / 15e3, dust = MIE * haze;
+    const rgb = [0, 1, 2].map(i => pass(RAYLEIGH[i] * air + OZONE[i] * o3 + dust));
+    return {
+        rgb,
+        // water vapour takes some of the infrared, low in the atmosphere
+        visible: (rgb[0] + rgb[1] + rgb[2]) / 3 * Math.exp(-0.13 * Math.min(6, haze / 1200)),
+        uva: pass(0.5 * airmass + 1.2 * dust), // 365 nm
+        uvb: pass(1.1 * airmass + 1.1 * ozone + 1.3 * dust), // 305 nm, mostly stopped by ozone
+        uvc: pass(2.6 * airmass + 90 * ozone), // 254 nm
+        xray: pass(high / 8500 * 3e5), // stopped very high up
+        airmass
+    };
+}
+// ---------- how the Sun looks from where you are ----------
+let lookSun = false, airOn = true, sunTick = 0;
+const sunPanel = SunPanel();
+document.body.appendChild(sunPanel);
+// a plain disc, darker towards its edge as the real Sun is
+function discTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d'), fill = g.createRadialGradient(128, 128, 0, 128, 128, 127);
+    for (let i = 0; i <= 10; i++) {
+        const r = i / 10, v = Math.round(255 * (0.4 + 0.6 * Math.sqrt(1 - r * r * 0.98)));
+        fill.addColorStop(r, `rgb(${v},${v},${v})`);
+    }
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(128, 128, 127, 0, 7);
+    g.fill();
+    return new THREE.CanvasTexture(c);
+}
+// the soft bright patch that haze makes around the Sun (no spikes)
+function auraTexture() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d'), fill = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    fill.addColorStop(0, 'rgba(255,255,255,.9)');
+    fill.addColorStop(0.15, 'rgba(255,255,255,.35)');
+    fill.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = fill;
+    g.fillRect(0, 0, 256, 256);
+    return new THREE.CanvasTexture(c);
+}
+const sunSprite = (map, order, blending) => {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, blending }));
+    s.renderOrder = order;
+    s.visible = false;
+    scene.add(s);
+    return s;
+};
+const sunAura = sunSprite(auraTexture(), 9, THREE.AdditiveBlending);
+const sunDisc = sunSprite(discTexture(), 10, THREE.NormalBlending);
+function setLook(on) {
+    lookSun = on;
+    if (on)
+        gv.realSun = true;
+    else {
+        cam.fov = 65;
+        cam.updateProjectionMatrix();
+    }
+}
+function setAir() {
+    airOn = !airOn;
+    sunPanel.querySelector('[data-s=air]').textContent = `Air: ${airOn ? 'on' : 'off'} (P)`;
+    say(airOn ? 'Atmosphere restored.' : 'Atmosphere removed: this is what would reach the ground without it.');
+}
+for (const button of sunPanel.querySelectorAll('button')) {
+    button.onclick = () => {
+        button.blur();
+        const action = button.dataset.s;
+        if (action === 'look')
+            setLook(!lookSun);
+        else if (action === 'air')
+            setAir();
+        else {
+            gv.realSun = true;
+            skyTime += action === 'hour' ? 3600 : 600;
+            sunAt();
+        }
+    };
+}
+addEventListener('keydown', e => {
+    if (e.repeat)
+        return;
+    if (e.code === 'KeyY')
+        setLook(!lookSun);
+    if (e.code === 'KeyP')
+        setAir();
+});
+function atmosphereFrame() {
+    // the eye is where the camera is; the ship or the Explore view sits at the origin
+    const eyePos = cam.position.clone().add(pos), fromEarth = eyePos.clone().sub(earthPos);
+    const distance = fromEarth.length(), up = fromEarth.divideScalar(distance);
+    const h = gv.on ? camAlt.value + groundElev(gv.lat, gv.lon) : distance - RE;
+    const near = h < 1e6 && !level && !scope;
+    const toSun = sunPos().sub(eyePos), sunDistance = toSun.length();
+    toSun.divideScalar(sunDistance);
+    const mu = up.dot(toSun), elevation = Math.asin(mu) / DEG;
+    const space = { rgb: [1, 1, 1], visible: 1, uva: 1, uvb: 1, uvc: 1, xray: 1, airmass: 0 };
+    const hidden = h < 1e6 && mu < 0 && distance * distance * (1 - mu * mu) < RE * RE;
+    const light = !near ? space : airOn ? sunlightAt(h, mu) : hidden ? { ...space, rgb: [0, 0, 0], visible: 0, uva: 0, uvb: 0, uvc: 0, xray: 0 } : space;
+    // 1 = deep in the air, 0 = in space. Spikes need a fierce point of light, so they fade as air thickens.
+    const air = near && airOn ? Math.max(0, Math.min(1, (6e4 - h) / 5e4)) : 0;
+    const strength = Math.min(1, AU / sunDistance * (AU / sunDistance)); // weaker far from the Sun
+    halo.visible = airOn;
+    airK.value = airOn ? 1 : 0;
+    const peak = Math.max(light.rgb[0], 1e-3);
+    const tint = light.rgb.map((v) => v / peak);
+    sunTint.value.set(1, 1, 1);
+    if (near && h < 1e5) {
+        sunTint.value.set(light.rgb[0], light.rgb[1], light.rgb[2]).multiplyScalar(1 / Math.max(0.86, peak));
+        lamp.color.setRGB(tint[0], tint[1], tint[2]);
+        lamp.intensity = 1.6 * light.visible;
+    }
+    else
+        lamp.color.set(0xfff6e8);
+    glare.material.opacity *= (1 - air) * strength * (lookSun ? 0 : 1); // the zoomed view has a solar filter
+    sun.visible = air < 0.5;
+    sunDisc.visible = sunAura.visible = air > 0 && !hidden;
+    if (sunDisc.visible) {
+        // air bends light: near the horizon the Sun looks higher and slightly flattened
+        const low = airOn ? Math.exp(-Math.max(0, elevation) / 4) * Math.exp(-h / 8500) : 0;
+        const axis = new V3().crossVectors(toSun, up).normalize();
+        const seen = toSun.clone().applyAxisAngle(axis, 0.57 * DEG * low);
+        const size = 2 * Math.asin(SUN_R / sunDistance), far = 3e6;
+        sunDisc.position.copy(cam.position).addScaledVector(seen, far);
+        sunDisc.scale.set(far * size, far * size * (1 - 0.17 * low), 1);
+        sunDisc.material.color.setRGB(tint[0], 0.15 + 0.85 * tint[1], 0.1 + 0.9 * tint[2]);
+        sunDisc.material.opacity = air;
+        sunAura.position.copy(sunDisc.position);
+        sunAura.scale.setScalar(far * size * (lookSun ? 4 : 9));
+        sunAura.material.color.setRGB(tint[0], tint[1], tint[2]);
+        sunAura.material.opacity = air * light.visible * (lookSun ? 0.35 : 0.85);
+    }
+    if (lookSun) { // zoom in on the Sun, like a camera with a safe solar filter
+        cam.fov = 5;
+        cam.updateProjectionMatrix();
+        cam.up.copy(up);
+        cam.lookAt(cam.position.clone().add(toSun));
+        ship.visible = cabin.visible = false;
+        if (sunDisc.visible)
+            sunDisc.position.copy(cam.position).addScaledVector(toSun, 3e6), sunAura.position.copy(sunDisc.position);
+    }
+    sunPanel.style.display = near ? 'block' : 'none';
+    if (near && sunTick++ % 10 === 0) {
+        const blocked = (v) => `${Math.min(100, (1 - v) * 100).toFixed(v > 0.99 || v < 0.01 ? 0 : 1)}%`;
+        const row = (a, b) => `<div class="sunRow">${a}<b>${b}</b></div>`;
+        $('sunText').innerHTML = `<b>Sunlight here</b>` +
+            row('Sun height', elevation.toFixed(1) + '°') +
+            row('Reaching you', hidden ? 'none (Earth in the way)' : Math.round(1361 * strength * light.visible) + ' W/m²') +
+            row('Air in the way', hidden ? '–' : light.airmass.toFixed(2) + '×') +
+            row('X-rays blocked', blocked(light.xray)) +
+            row('UV-C blocked', blocked(light.uvc)) +
+            row('UV-B blocked', blocked(light.uvb)) +
+            row('UV-A blocked', blocked(light.uva));
+    }
+}
 function loop(now) {
     const dt = Math.min(.05, (now - last) / 1000);
     last = now;
@@ -2424,6 +2626,7 @@ function loop(now) {
     sunLook();
     spaceFrame(dt);
     earthFrame(dt);
+    atmosphereFrame();
     if (gv.on) {
         ship.visible = cabin.visible = false;
         tagEl.style.display = 'none';

@@ -18,4 +18,9 @@ button{font:600 14px 'Barlow Semi Condensed',sans-serif;background:var(--panel);
 #gvInfo{margin-bottom:6px;font-variant-numeric:tabular-nums}
 .gvRow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 #gvPlace{height:44px;background:#10141c;color:#dde2e8;border:1px solid #566;border-radius:4px;font:600 14px 'Barlow Semi Condensed',sans-serif}
+#sunPanel{right:10px;top:calc(190px + env(safe-area-inset-top,0px));width:220px;display:none;font-size:14px}
+.sunRow{display:flex;justify-content:space-between;gap:10px;color:var(--dim)}
+.sunRow b{color:var(--ink)}
+#sunPanel button{height:32px;font-size:12px;margin-top:4px}
+@media (pointer:coarse){#sunPanel{top:140px;width:170px;font-size:12px}}
 .gvHint{color:#8b95a1;font-size:13px;margin-top:5px}

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Moon Flyer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Fly from the Moon to the Earth in 3D.",
   "action": {
     "default_title": "Play Moon Flyer",

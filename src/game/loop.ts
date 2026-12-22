@@ -31,7 +31,7 @@ function loop(now){
   if(msgT>0&&(msgT-=dt)<=0)$('msg').textContent='';
   if(tick++%6===0){hud();if(view===1)mfd()}
   sunFrame(dt);
-  sunMarker();inside();sunLook();spaceFrame(dt);earthFrame(dt);if(gv.on){ship.visible=cabin.visible=false;tagEl.style.display='none'}
+  sunMarker();inside();sunLook();spaceFrame(dt);earthFrame(dt);atmosphereFrame();if(gv.on){ship.visible=cabin.visible=false;tagEl.style.display='none'}
   renderer.render(scene,cam);
   requestAnimationFrame(loop);
 }

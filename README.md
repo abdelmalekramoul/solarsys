@@ -23,6 +23,7 @@ Keep the unzipped folder where it is; the browser runs the game from it.
 - ship     the spaceship and cockpit
 - flight   physics, landing, light drive
 - sun      the Sun
+- atmosphere  what the air does to sunlight
 - space    stars and rocks
 - game     keyboard, buttons, instruments, main loop
 - ui       on-screen panels (TSX)
