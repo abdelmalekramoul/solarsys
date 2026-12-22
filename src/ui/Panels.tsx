@@ -6,11 +6,11 @@ function Panels() {
 <div class="box" id="tele"></div>
 <canvas id="map" width="340" height="340" aria-label="Orbit map"></canvas>
 <div class="box" id="help">
-<b>H</b> engines, <b>Z / S</b> throttle up or down, <b>X</b> cut<br />
+<b>H</b> engines, <b>W / S</b> (French keyboard: <b>Z / S</b>) accelerate or slow, <b>Shift</b> boost, <b>X</b> cut<br />
 <b>E</b> roll left, <b>A</b> roll right, <b>↑ ↓</b> pitch, <b>Q D</b> turn<br />
 <b>Space / C</b> lift thrusters, <b>J</b> hover hold, <b>K</b> stability assist<br />
 <b>O</b> orbit autopilot, <b>1–4</b> time warp, <b>V</b> view<br />
-<b>U</b> explore Earth, <b>T</b> telescope, <b>F</b> filter, <b>N</b> fly to Sun, <b>R G</b> light drive (<b>Z / S</b> speed, <b>X</b> drop out)<br />
+<b>U</b> explore Earth, <b>T</b> telescope, <b>F</b> filter, <b>N</b> fly to Sun, <b>+ / −</b> light drive level (<b>X</b> drop out)<br />
 <b>Y</b> pick target, <b>P</b> fly there<br />
 <b>B</b> Moon orbit, <b>Backspace</b> restart, <b>I</b> hide help
 </div>

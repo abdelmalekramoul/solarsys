@@ -1,16 +1,18 @@
 // ---------- smart light drive: one setting 1000 levels up to light speed ----------
-// The pilot picks a speed. The flight computer brakes near worlds, so time to arrive
+// The level (+ / -) is the speed limit, the accelerator picks the speed inside it, and Shift
+// boosts 50% past it for as long as you hold it. The flight computer brakes near worlds, so time to arrive
 // stays readable at any distance, and can also fly the ship to a chosen target.
 const C=299792458,DRIVE_MIN=1e5,DRIVE_MAX=C,DRIVE_FLOOR=1,TAU_IN=2.3,TAU_OUT=.5;
 // SAFE is the top speed close to any world (5% of light). ARRIVE is fly-to assist's final approach speed.
 const SAFE=.05*C,ARRIVE=.001*C;
 // 1000 levels: 1-500 climb evenly to 0.01% of light, 501-1000 climb evenly on to light speed
 const driveDir=new V3();let level=0,cruise=0,nav=-1,assist=false,limitBy='',fovKick=0;
+const BOOST=1.5,boosting=()=>!!(keys as any).shift;
 const LEVELS=1000,MID=.0001*C;let holdTime=0,holdSteps=0;
 const speedFor=n=>n<=500?MID*n/500:MID+(C-MID)*(n-500)/500;
-// tap R/G (or W/S) for one level; keep holding to sweep, faster the longer you hold
+// tap + or - for one level; keep holding to sweep, faster the longer you hold
 function holdLevels(dt){
-  const h=Math.sign(held('r')+held('w')-held('g')-held('s'));
+  const h=held('+')-held('-');
   if(!h){holdTime=holdSteps=0;return}
   holdTime+=dt;if(holdTime<.35)return;
   holdSteps+=h*dt*Math.min(300,10+80*(holdTime-.35)**2);
@@ -28,7 +30,7 @@ function setLevel(n){
   if(n&&!level){
     if(pos.length()-ground_at(pos)<5000){say('Climb above 5 km before using the light drive.');n=0}
     else{driveDir.copy(orient());start(true);cruise=Math.max(DRIVE_FLOOR,vel.length());warp=1}
-  }else if(!n&&level){coast();cruise=0;assist=false;limitBy=''}
+  }else if(!n&&level){coast();throttle=0;cruise=0;assist=false;limitBy=''}
   level=n;$('lvl').value=level;showDrive();
 }
 $('lvl').oninput=e=>setLevel(+e.target.value);$('lvl').onchange=e=>e.target.blur();
@@ -39,7 +41,7 @@ function flyTo(){
   const t=bodies()[nav];
   if(pos.distanceTo(t.c)<t.park*1.02){say('You are already at '+t.name+'.');return}
   if(!level)setLevel(LEVELS);
-  if(level){assist=true;say('Flying to '+t.name+'. Steer at any time to take over.')}
+  if(level){throttle=1;assist=true;say('Flying to '+t.name+'. Steer at any time to take over.')}
 }
 $('navNext').onclick=e=>{e.target.blur();nextTarget()};$('navGo').onclick=e=>{e.target.blur();flyTo()};
 // where assist points the nose: straight at the target, or around a world that is in the way
@@ -65,8 +67,9 @@ function driveStep(dt){
   holdLevels(dt);
   driveDir.copy(orient());
   // close to a world the limit is SAFE; further out it rises with distance
-  let limit=speedFor(level),gap=Infinity;limitBy='';
-  if(course&&driveDir.dot(course)<.995)limit=Math.min(limit,DRIVE_MIN); // turn first, then go
+  const boost=boosting(),wanted=speedFor(level)*(boost?BOOST:throttle);
+  let limit=Infinity,gap=Infinity;limitBy='';
+  if(course&&driveDir.dot(course)<.995)limit=DRIVE_MIN; // turn first, then go
   for(const b of bodies()){
     const rel=pos.clone().sub(b.c),d=rel.length(),target=assist&&t&&b.label===t.label,stop=target?b.park:b.stop;
     let cap;
@@ -78,10 +81,12 @@ function driveStep(dt){
     }
     if(cap<limit){limit=cap;limitBy=b.label}
   }
+  if(boost)limit*=BOOST; // boost also pushes past the safe limit near worlds (you still cannot hit them)
   // speed up and slow down by ratios, so it feels equally smooth at every level
   cruise=Math.max(DRIVE_FLOOR,cruise);
-  cruise*=Math.pow(speedFor(level)/cruise,1-Math.exp(-dt*(speedFor(level)>cruise?1.3:3)));
-  const v=Math.min(cruise,limit),arrived=gap<=v*dt+1000,move=arrived?gap:v*dt,from=pos.clone();
+  const aim=Math.max(DRIVE_FLOOR,wanted);
+  cruise*=Math.pow(aim/cruise,1-Math.exp(-dt*(aim>cruise?1.3:3)));
+  const v=!wanted&&cruise<10?0:Math.min(cruise,limit),arrived=gap<=v*dt+1000,move=arrived?gap:v*dt,from=pos.clone();
   if(limit<cruise)cruise=limit; // spool up again gently after passing a world
   pos.addScaledVector(driveDir,move);
   // never fly through a world: skim around its safety sphere instead, with the drive still on
@@ -103,9 +108,9 @@ let driveText='';
 function showDrive(){
   const t=nav>=0?bodies()[nav]:null,lines=[];
   if(level){
-    lines.push(`Light drive level ${level} of ${LEVELS}: ${fmtSpeed(vel.length())}`);
-    lines.push(`set ${fmtSpeed(speedFor(level))}${limitBy?` · safe limit near ${limitBy}`:''}`);
-  }else lines.push('Light drive off. R raises, G lowers.');
+    lines.push(`Light drive level ${level} of ${LEVELS}: ${fmtSpeed(vel.length())}${boosting()?' · BOOST':''}`);
+    lines.push(`limit ${fmtSpeed(speedFor(level))} · throttle ${Math.round(throttle*100)}%${limitBy?` · safe limit near ${limitBy}`:''}`);
+  }else lines.push('Light drive off. + raises the level, - lowers it.');
   if(t){const left=Math.max(0,pos.distanceTo(t.c)-t.park);
     lines.push(`${assist?'Flying to':'Target'} ${t.label}: ${fmtDist(left)}${assist?` · ${Math.ceil(eta(left,speedFor(level)))} s`:''}`)}
   const text=lines.join('\n');if(text!==driveText)$('lvlText').textContent=driveText=text;
@@ -142,7 +147,7 @@ function goSun(){
   setLevel(0);const target=lampDir.clone().multiplyScalar(AU),to=target.clone().sub(pos).normalize();
   // start from the sunward side if we are low or the Moon is in the way
   if(pos.length()-ground_at(pos)<6000||(pos.dot(to)<0&&pos.clone().cross(to).length()<R+3e4)){pos.copy(lampDir).multiplyScalar(R+2e4);to.copy(lampDir)}
-  nav=-1;setLevel(LEVELS);driveDir.copy(to);quat.copy(facing(to,new V3(0,1,0)));camQ.copy(quat);omega.set(0,0,0);yawL=0;pitchL=.22;
+  nav=-1;setLevel(LEVELS);throttle=1;driveDir.copy(to);quat.copy(facing(to,new V3(0,1,0)));camQ.copy(quat);omega.set(0,0,0);yawL=0;pitchL=.22;
   say('Diving to the Sun at up to light speed: about 9 minutes. Watch the distance on the Sun marker.')
 }
 const tagEl=document.createElement('div');tagEl.style.cssText='position:fixed;transform:translate(-50%,14px);color:#ffd27a;text-align:center;text-shadow:0 0 4px #000;pointer-events:none;white-space:nowrap';document.body.appendChild(tagEl);

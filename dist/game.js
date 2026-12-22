@@ -14,8 +14,12 @@ function Panels() {
         h("div", { class: "box", id: "help" },
             h("b", null, "H"),
             " engines, ",
+            h("b", null, "W / S"),
+            " (French keyboard: ",
             h("b", null, "Z / S"),
-            " throttle up or down, ",
+            ") accelerate or slow, ",
+            h("b", null, "Shift"),
+            " boost, ",
             h("b", null, "X"),
             " cut",
             h("br", null),
@@ -50,10 +54,8 @@ function Panels() {
             " filter, ",
             h("b", null, "N"),
             " fly to Sun, ",
-            h("b", null, "R G"),
-            " light drive (",
-            h("b", null, "Z / S"),
-            " speed, ",
+            h("b", null, "+ / \u2212"),
+            " light drive level (",
             h("b", null, "X"),
             " drop out)",
             h("br", null),
@@ -815,7 +817,8 @@ function sunFrame(dt) {
     corona.lookAt(cam.position);
 }
 // ---------- smart light drive: one setting 1000 levels up to light speed ----------
-// The pilot picks a speed. The flight computer brakes near worlds, so time to arrive
+// The level (+ / -) is the speed limit, the accelerator picks the speed inside it, and Shift
+// boosts 50% past it for as long as you hold it. The flight computer brakes near worlds, so time to arrive
 // stays readable at any distance, and can also fly the ship to a chosen target.
 const C = 299792458, DRIVE_MIN = 1e5, DRIVE_MAX = C, DRIVE_FLOOR = 1, TAU_IN = 2.3, TAU_OUT = .5;
 // SAFE is the top speed close to any world (5% of light). ARRIVE is fly-to assist's final approach speed.
@@ -823,12 +826,13 @@ const SAFE = .05 * C, ARRIVE = .001 * C;
 // 1000 levels: 1-500 climb evenly to 0.01% of light, 501-1000 climb evenly on to light speed
 const driveDir = new V3();
 let level = 0, cruise = 0, nav = -1, assist = false, limitBy = '', fovKick = 0;
+const BOOST = 1.5, boosting = () => !!keys.shift;
 const LEVELS = 1000, MID = .0001 * C;
 let holdTime = 0, holdSteps = 0;
 const speedFor = n => n <= 500 ? MID * n / 500 : MID + (C - MID) * (n - 500) / 500;
-// tap R/G (or W/S) for one level; keep holding to sweep, faster the longer you hold
+// tap + or - for one level; keep holding to sweep, faster the longer you hold
 function holdLevels(dt) {
-    const h = Math.sign(held('r') + held('w') - held('g') - held('s'));
+    const h = held('+') - held('-');
     if (!h) {
         holdTime = holdSteps = 0;
         return;
@@ -867,6 +871,7 @@ function setLevel(n) {
     }
     else if (!n && level) {
         coast();
+        throttle = 0;
         cruise = 0;
         assist = false;
         limitBy = '';
@@ -895,6 +900,7 @@ function flyTo() {
     if (!level)
         setLevel(LEVELS);
     if (level) {
+        throttle = 1;
         assist = true;
         say('Flying to ' + t.name + '. Steer at any time to take over.');
     }
@@ -938,10 +944,11 @@ function driveStep(dt) {
     holdLevels(dt);
     driveDir.copy(orient());
     // close to a world the limit is SAFE; further out it rises with distance
-    let limit = speedFor(level), gap = Infinity;
+    const boost = boosting(), wanted = speedFor(level) * (boost ? BOOST : throttle);
+    let limit = Infinity, gap = Infinity;
     limitBy = '';
     if (course && driveDir.dot(course) < .995)
-        limit = Math.min(limit, DRIVE_MIN); // turn first, then go
+        limit = DRIVE_MIN; // turn first, then go
     for (const b of bodies()) {
         const rel = pos.clone().sub(b.c), d = rel.length(), target = assist && t && b.label === t.label, stop = target ? b.park : b.stop;
         let cap;
@@ -961,10 +968,13 @@ function driveStep(dt) {
             limitBy = b.label;
         }
     }
+    if (boost)
+        limit *= BOOST; // boost also pushes past the safe limit near worlds (you still cannot hit them)
     // speed up and slow down by ratios, so it feels equally smooth at every level
     cruise = Math.max(DRIVE_FLOOR, cruise);
-    cruise *= Math.pow(speedFor(level) / cruise, 1 - Math.exp(-dt * (speedFor(level) > cruise ? 1.3 : 3)));
-    const v = Math.min(cruise, limit), arrived = gap <= v * dt + 1000, move = arrived ? gap : v * dt, from = pos.clone();
+    const aim = Math.max(DRIVE_FLOOR, wanted);
+    cruise *= Math.pow(aim / cruise, 1 - Math.exp(-dt * (aim > cruise ? 1.3 : 3)));
+    const v = !wanted && cruise < 10 ? 0 : Math.min(cruise, limit), arrived = gap <= v * dt + 1000, move = arrived ? gap : v * dt, from = pos.clone();
     if (limit < cruise)
         cruise = limit; // spool up again gently after passing a world
     pos.addScaledVector(driveDir, move);
@@ -999,11 +1009,11 @@ let driveText = '';
 function showDrive() {
     const t = nav >= 0 ? bodies()[nav] : null, lines = [];
     if (level) {
-        lines.push(`Light drive level ${level} of ${LEVELS}: ${fmtSpeed(vel.length())}`);
-        lines.push(`set ${fmtSpeed(speedFor(level))}${limitBy ? ` · safe limit near ${limitBy}` : ''}`);
+        lines.push(`Light drive level ${level} of ${LEVELS}: ${fmtSpeed(vel.length())}${boosting() ? ' · BOOST' : ''}`);
+        lines.push(`limit ${fmtSpeed(speedFor(level))} · throttle ${Math.round(throttle * 100)}%${limitBy ? ` · safe limit near ${limitBy}` : ''}`);
     }
     else
-        lines.push('Light drive off. R raises, G lowers.');
+        lines.push('Light drive off. + raises the level, - lowers it.');
     if (t) {
         const left = Math.max(0, pos.distanceTo(t.c) - t.park);
         lines.push(`${assist ? 'Flying to' : 'Target'} ${t.label}: ${fmtDist(left)}${assist ? ` · ${Math.ceil(eta(left, speedFor(level)))} s` : ''}`);
@@ -1078,6 +1088,7 @@ function goSun() {
     }
     nav = -1;
     setLevel(LEVELS);
+    throttle = 1;
     driveDir.copy(to);
     quat.copy(facing(to, new V3(0, 1, 0)));
     camQ.copy(quat);
@@ -2303,10 +2314,8 @@ function press(k) {
         gvEnter();
         return;
     }
-    if (k === 'r' || k === 'g')
-        setLevel(level + (k === 'r' ? 1 : -1) * (keys.shift ? 50 : 1));
-    if (level && (k === 'w' || k === 's'))
-        setLevel(Math.max(1, level + (k === 'w' ? 1 : -1)));
+    if (k === '+' || k === '-')
+        setLevel(level + (k === '+' ? 1 : -1)); // the only keys that change the level
     if (k === 'y')
         nextTarget();
     if (k === 'p')
@@ -2369,14 +2378,14 @@ function press(k) {
         warp = [1, 5, 20, 50, 3600, 86400][k - 1];
 }
 // key positions, not letters, so AZERTY and QWERTY both work
-const keyName = e => /^(Key|Digit|Numpad)./.test(e.code) ? e.code.replace(/^(Key|Digit|Numpad)/, '').toLowerCase() : e.key.toLowerCase();
+const keyName = e => e.key === '+' || e.key === '=' ? '+' : e.key === '-' || e.key === '_' ? '-' : /^(Key|Digit|Numpad)./.test(e.code) ? e.code.replace(/^(Key|Digit|Numpad)/, '').toLowerCase() : e.key.toLowerCase();
 addEventListener('keydown', e => { const k = keyName(e); if (k === ' ' || k === 'backspace' || k.startsWith('arrow'))
     e.preventDefault(); keys[k] = true; if (!e.repeat)
     press(k); });
 addEventListener('keyup', e => keys[keyName(e)] = false);
 addEventListener('blur', () => { for (const k in keys)
     keys[k] = false; });
-for (const [label, k] of [['Engine', 'h'], ['Throttle +', 'w'], ['Throttle −', 's'], ['Cut', 'x'], ['Roll left', 'e'], ['Roll right', 'q'], ['Hover', 'j'], ['Drive +', 'r'], ['Drive −', 'g'], ['Turn left', 'a'], ['Nose up', 'arrowup'], ['Nose down', 'arrowdown'], ['Turn right', 'd'], ['Climb', ' '], ['Descend', 'c'], ['Orbit', 'o'], ['Warp', 'warp'], ['View', 'v'], ['Telescope', 't'], ['Filter', 'f'], ['Fly to Sun', 'n']]) {
+for (const [label, k] of [['Engine', 'h'], ['Throttle +', 'w'], ['Throttle −', 's'], ['Cut', 'x'], ['Roll left', 'e'], ['Roll right', 'q'], ['Hover', 'j'], ['Level +', '+'], ['Level −', '-'], ['Boost', 'shift'], ['Turn left', 'a'], ['Nose up', 'arrowup'], ['Nose down', 'arrowdown'], ['Turn right', 'd'], ['Climb', ' '], ['Descend', 'c'], ['Orbit', 'o'], ['Warp', 'warp'], ['View', 'v'], ['Telescope', 't'], ['Filter', 'f'], ['Fly to Sun', 'n']]) {
     const b = document.createElement('button');
     b.textContent = label;
     $('touch').appendChild(b);
@@ -2453,8 +2462,7 @@ function steer(dt) {
     const w = omega.length();
     if (w > 1e-5)
         quat.multiply(new THREE.Quaternion().setFromAxisAngle(omega.clone().divideScalar(w), w * dt)).normalize();
-    if (!level)
-        throttle = Math.max(0, Math.min(1, throttle + (held('w') - held('s')) * dt * .5));
+    throttle = Math.max(0, Math.min(1, throttle + (held('w') - held('s')) * dt * .5));
     power += Math.max(-dt, Math.min(dt * .8, (engine ? 1 : 0) - power));
     if (level)
         driveStep(dt);
@@ -2494,9 +2502,10 @@ function step(dt) {
         }
     }
     else if (on) {
+        const push = keys.shift ? BOOST * MAIN : thrust * MAIN; // boost: 50% more than full thrust
         nose = orient();
-        a.addScaledVector(nose, thrust * MAIN / mass);
-        used = thrust * MAIN;
+        a.addScaledVector(nose, push / mass);
+        used = push;
         let li = held(' ') - held('c');
         if (hover && !landed) {
             if (earthly) {

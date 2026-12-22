@@ -17,8 +17,7 @@ function start(on){engine=on;if(on){speed=Math.max(0,vel.dot(orient()));landed=f
 function press(k){
   if(gv.on){if(k==='escape'||k==='u')gvExit();else if(k==='m')EU.topo.value=1-EU.topo.value;return}
   if(k==='u'){gvEnter();return}
-  if(k==='r'||k==='g')setLevel(level+(k==='r'?1:-1)*((keys as any).shift?50:1));
-  if(level&&(k==='w'||k==='s'))setLevel(Math.max(1,level+(k==='w'?1:-1)));
+  if(k==='+'||k==='-')setLevel(level+(k==='+'?1:-1)); // the only keys that change the level
   if(k==='y')nextTarget();
   if(k==='p')flyTo();
   if(k==='b')goHome();
@@ -39,11 +38,11 @@ function press(k){
   if('123456'.includes(k))warp=[1,5,20,50,3600,86400][k-1];
 }
 // key positions, not letters, so AZERTY and QWERTY both work
-const keyName=e=>/^(Key|Digit|Numpad)./.test(e.code)?e.code.replace(/^(Key|Digit|Numpad)/,'').toLowerCase():e.key.toLowerCase();
+const keyName=e=>e.key==='+'||e.key==='='?'+':e.key==='-'||e.key==='_'?'-':/^(Key|Digit|Numpad)./.test(e.code)?e.code.replace(/^(Key|Digit|Numpad)/,'').toLowerCase():e.key.toLowerCase();
 addEventListener('keydown',e=>{const k=keyName(e);if(k===' '||k==='backspace'||k.startsWith('arrow'))e.preventDefault();keys[k]=true;if(!e.repeat)press(k)});
 addEventListener('keyup',e=>keys[keyName(e)]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
-for(const [label,k] of [['Engine','h'],['Throttle +','w'],['Throttle −','s'],['Cut','x'],['Roll left','e'],['Roll right','q'],['Hover','j'],['Drive +','r'],['Drive −','g'],['Turn left','a'],['Nose up','arrowup'],['Nose down','arrowdown'],['Turn right','d'],['Climb',' '],['Descend','c'],['Orbit','o'],['Warp','warp'],['View','v'],['Telescope','t'],['Filter','f'],['Fly to Sun','n']]){
+for(const [label,k] of [['Engine','h'],['Throttle +','w'],['Throttle −','s'],['Cut','x'],['Roll left','e'],['Roll right','q'],['Hover','j'],['Level +','+'],['Level −','-'],['Boost','shift'],['Turn left','a'],['Nose up','arrowup'],['Nose down','arrowdown'],['Turn right','d'],['Climb',' '],['Descend','c'],['Orbit','o'],['Warp','warp'],['View','v'],['Telescope','t'],['Filter','f'],['Fly to Sun','n']]){
   const b=document.createElement('button');b.textContent=label;$('touch').appendChild(b);
   b.onpointerdown=e=>{b.releasePointerCapture(e.pointerId);if(k==='warp')press(String(([1,5,20,50].indexOf(warp)+1)%4+1));else{keys[k]=true;press(k)}};
   b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=false;
@@ -71,7 +70,7 @@ function steer(dt){
     if(cmd[i])omega[ax]=Math.max(-1.2,Math.min(1.2,omega[ax]+cmd[i]*acc*dt));
     else if(sas)omega[ax]-=Math.sign(omega[ax])*Math.min(Math.abs(omega[ax]),acc*1.3*dt)});
   const w=omega.length();if(w>1e-5)quat.multiply(new THREE.Quaternion().setFromAxisAngle(omega.clone().divideScalar(w),w*dt)).normalize();
-  if(!level)throttle=Math.max(0,Math.min(1,throttle+(held('w')-held('s'))*dt*.5));
+  throttle=Math.max(0,Math.min(1,throttle+(held('w')-held('s'))*dt*.5));
   power+=Math.max(-dt,Math.min(dt*.8,(engine?1:0)-power));
   if(level)driveStep(dt);
 }
@@ -92,7 +91,8 @@ function step(dt){
     a.copy(net);quat.slerp(facing(head,up),1-Math.exp(-dt*.8));omega.set(0,0,0);
     const o=orbit();if(o.pe>95000&&o.ap<106000){auto=false;throttle=thrust=0;warp=1;say('In orbit. Throttle closed: gravity now holds you in orbit.')}
   }else if(on){
-    nose=orient();a.addScaledVector(nose,thrust*MAIN/mass);used=thrust*MAIN;
+    const push=(keys as any).shift?BOOST*MAIN:thrust*MAIN; // boost: 50% more than full thrust
+    nose=orient();a.addScaledVector(nose,push/mass);used=push;
     let li=held(' ')-held('c');
     if(hover&&!landed){
       if(earthly){const want=li*Math.max(2,Math.min(120,(alt-3)*.35));li=Math.max(-1,Math.min(1,(gNow+(want-vel.dot(up))*1.5)*mass/L))}
