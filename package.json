@@ -1,0 +1,14 @@
+{
+  "name": "moon-flyer",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "three": "0.128.0"
+  }
+}
