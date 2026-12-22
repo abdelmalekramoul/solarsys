@@ -1,20 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Moon Flyer",
-  "version": "1.0.0",
-  "description": "Fly from the Moon to the Earth in 3D.",
-  "action": {
-    "default_title": "Play Moon Flyer",
-    "default_icon": "icon128.png"
-  },
-  "icons": {
-    "128": "icon128.png"
-  },
-  "background": {
-    "service_worker": "background.js"
-  },
-  "host_permissions": [
-    "https://server.arcgisonline.com/*",
-    "https://s3.amazonaws.com/elevation-tiles-prod/*"
-  ]
+  "name": "Spaceship Simulator",
+  "description": "Fly a spaceship through the real Solar System: real maps, real gravity, real light.",
+  "version": "0.0.0",
+  "icons": { "128": "icon128.png" },
+  "action": { "default_title": "Open Spaceship Simulator" },
+  "background": { "service_worker": "background.js" },
+  "host_permissions": ["https://server.arcgisonline.com/*", "https://s3.amazonaws.com/*"]
 }

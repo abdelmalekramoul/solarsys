@@ -1,14 +1,28 @@
-// Turns the source in src/ into a ready-to-install extension in dist/
-import { execSync } from 'node:child_process';
-import { cpSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+// Turns src/ into the ready-to-install game in dist/. The maps already live in dist/assets and are left alone.
+import { build, context } from 'esbuild';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
-rmSync('dist', { recursive: true, force: true });
-cpSync('static', 'dist', { recursive: true });
-cpSync('node_modules/three/build/three.min.js', 'dist/three.min.js');
-execSync('npx tsc -p tsconfig.json', { stdio: 'inherit' });
-execSync('npx tsc src/extension/background.ts --target ES2020 --outDir dist', { stdio: 'inherit' });
-// the version number is set in package.json only
+const serve = process.argv.includes('--serve');
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
-const manifest = JSON.parse(readFileSync('dist/manifest.json', 'utf8'));
-writeFileSync('dist/manifest.json', JSON.stringify({ ...manifest, version }, null, 2));
-console.log('Done. Load the "dist" folder in your browser.');
+const common = { bundle: true, target: 'es2022', minify: !serve, sourcemap: serve ? 'inline' : false, legalComments: 'none', define: { VERSION: JSON.stringify(version) }, jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'info' };
+const entries = {
+  ...common,
+  entryPoints: { game: 'src/main.tsx', ground: 'src/terrain/worker.ts', background: 'src/extension/background.ts' },
+  outdir: 'dist', format: 'iife',
+};
+
+mkdirSync('dist/fonts', { recursive: true });
+for (const f of readdirSync('static')) if (f !== 'manifest.json') copyFileSync(`static/${f}`, `dist/${f}`);
+for (const [pkg, w] of [['b612', 400], ['b612', 700], ['b612-mono', 400], ['b612-mono', 700]]) copyFileSync(`node_modules/@fontsource/${pkg}/files/${pkg}-latin-${w}-normal.woff2`, `dist/fonts/${pkg}-${w}.woff2`);
+// the version number is set in package.json only
+writeFileSync('dist/manifest.json', JSON.stringify({ ...JSON.parse(readFileSync('static/manifest.json', 'utf8')), version }, null, 2) + '\n');
+
+if (serve) {
+  const c = await context(entries);
+  await c.watch();
+  const s = await c.serve({ servedir: 'dist', port: 5173 });
+  console.log(`Open http://localhost:${s.port}`);
+} else {
+  await build(entries);
+  console.log('Done. Load the "dist" folder in your browser.');
+}

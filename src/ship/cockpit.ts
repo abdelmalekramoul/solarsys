@@ -1,82 +1,105 @@
-// ---------- cockpit interior, built around the pilot's eyes ----------
-const cabin=new THREE.Group();scene.add(cabin);cabin.visible=false;
-function canvas(w: number, h: number): any {const c=document.createElement('canvas');c.width=w;c.height=h;return[c,c.getContext('2d')]}
-const [grain,gc]=canvas(256,256);gc.fillStyle='#808080';gc.fillRect(0,0,256,256);
-for(let i=0;i<9000;i++){gc.fillStyle=i%2?'#999':'#666';gc.fillRect(Math.random()*256,Math.random()*256,2,2)}
-const grainTex=new THREE.CanvasTexture(grain);grainTex.wrapS=grainTex.wrapT=THREE.RepeatWrapping;grainTex.repeat.set(4,4);
-const mat=(color,roughness=.75,metalness=.2)=>new THREE.MeshStandardMaterial({color,roughness,metalness,bumpMap:grainTex,bumpScale:.004,roughnessMap:null});
-const shellMat=mat(0x2a2f36),trimMat=mat(0x15181d,.9),steel=mat(0x8c939c,.35,.8),grip=mat(0x101114,.6);
-function poly(p){return new THREE.Shape(p.map(a=>new THREE.Vector2(...a)))}
-function slab(shape,depth,m,x,y,z,bevel=.02,parent=cabin){return part(new THREE.ExtrudeGeometry(shape,{depth,bevelThickness:bevel,bevelSize:bevel,bevelSegments:3}),m,x,y,z,parent)}
-function rect(w,h,r){const q=new THREE.Shape(),x=w/2,y=h/2;q.moveTo(-x+r,-y);q.lineTo(x-r,-y);q.quadraticCurveTo(x,-y,x,-y+r);q.lineTo(x,y-r);q.quadraticCurveTo(x,y,x-r,y);q.lineTo(-x+r,y);q.quadraticCurveTo(-x,y,-x,y-r);q.lineTo(-x,-y+r);q.quadraticCurveTo(-x,-y,-x+r,-y);return q}
-// window frame with rounded sealing around each pane
-const wall=poly([[-2,-1.5],[2,-1.5],[2,1.1],[-2,1.1]]);
-const panes=[[[-.62,-.22],[.62,-.22],[.47,.5],[-.47,.5]]];
-for(const k of [-1,1])panes.push([[k*.72,-.22],[k*1.65,-.16],[k*1.35,.36],[k*.57,.49]]);
-for(const p of panes){wall.holes.push(new THREE.Path(p.map(a=>new THREE.Vector2(...a))));
-  const c=p.reduce((a,v)=>[a[0]+v[0]/4,a[1]+v[1]/4],[0,0]);
-  p.forEach((a,i)=>{const b=p[(i+1)%4],A=new V3(a[0],a[1],-1.27),B=new V3(b[0],b[1],-1.27);
-    part(new THREE.TubeGeometry(new THREE.LineCurve3(A,B),1,.022,10),grip,0,0,0,cabin);
-    part(new THREE.SphereGeometry(.022,10,8),grip,A.x,A.y,A.z,cabin);
-    for(let j=1;j<6;j++){const q=A.clone().lerp(B,j/6),d=new V3(q.x-c[0],q.y-c[1],0).setLength(.05);part(new THREE.SphereGeometry(.009,8,6),steel,q.x+d.x,q.y+d.y,-1.265,cabin)}})}
-slab(wall,.05,shellMat,0,0,-1.36);
-// closed hull around the pilot
-for(const [w,h,d,x,y,z] of [[.1,2.6,2.6,-2,-.2,0],[.1,2.6,2.6,2,-.2,0],[4,.1,2.6,0,1.1,0],[4,.1,2.6,0,-1.5,0],[4,2.6,.1,0,-.2,1.3]])part(box(w,h,d),shellMat,x,y,z,cabin);
-for(const k of [-1,1]){for(let i=0;i<4;i++)part(box(.08,2.2,.07),trimMat,k*1.93,-.2,-1+i*.6,cabin);
-  slab(rect(.5,1.5,.1),.08,trimMat,k*1.25,-1.02,-.5,.03).rotation.x=-Math.PI/2}
-// glareshield and instrument panel
-slab(rect(2.5,.07,.03),.2,trimMat,0,-.255,-1.3,.025);
-const [dash,d]=canvas(1536,432),dashTex=new THREE.CanvasTexture(dash);dashTex.anisotropy=8;
-slab(rect(2.34,.68,.09),.05,shellMat,0,-.62,-1.23).rotation.x=-.22;
-part(new THREE.PlaneGeometry(2.2,.62),new THREE.MeshBasicMaterial({map:dashTex}),0,-.615,-1.135,cabin).rotation.x=-.22;
-// switch panels: centre pedestal and overhead
-const [sw,w]=canvas(512,512);w.fillStyle='#22272e';w.fillRect(0,0,512,512);
-for(let j=0;j<5;j++){w.strokeStyle='#59626d';w.lineWidth=2;w.strokeRect(10,8+j*100,492,92);
-  for(let i=0;i<8;i++){const x=42+i*61,y=48+j*100;w.fillStyle='#0b0d10';w.beginPath();w.arc(x,y,17,0,7);w.fill();
-    const g=w.createLinearGradient(x-6,y-18,x+6,y+8);g.addColorStop(0,'#eef1f5');g.addColorStop(1,'#59606a');w.fillStyle=g;w.fillRect(x-5,y-((i+j)%3?20:0),10,20);
-    w.fillStyle=(i*3+j)%7?'#aab2bd':'#ffb454';w.fillRect(x-16,y+27,32,5)}}
-const swMat=new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sw),color:0xbbbbbb});
-for(const [W,H,y,z,rx] of [[.62,.55,-.99,-.92,-1.15],[1.1,.4,.72,-1.1,.95]]){const g=new THREE.Group();g.position.set(0,y,z);g.rotation.x=rx;cabin.add(g);
-  slab(rect(W+.08,H+.08,.05),.04,trimMat,0,0,-.07,.02,g);part(new THREE.PlaneGeometry(W,H),swMat,0,0,.001,g)}
-// sidestick and throttle
-function handle(x,isStick){const g=new THREE.Group();g.position.set(x,-.9,-.98);cabin.add(g);
-  part(new THREE.SphereGeometry(.09,18,12),grip,x,-.9,-.98,cabin).scale.y=.6;
-  part(new THREE.CylinderGeometry(.022,.028,.26,14),steel,0,.14,0,g);
-  if(isStick){part(new THREE.CylinderGeometry(.048,.038,.19,18),grip,0,.34,0,g);part(new THREE.SphereGeometry(.05,18,12),grip,0,.435,0,g);part(new THREE.SphereGeometry(.018,10,8),new THREE.MeshBasicMaterial({color:0xd9342b}),0,.47,.025,g)}
-  else for(const k of [-.055,.055]){part(new THREE.CylinderGeometry(.048,.048,.09,18),grip,k,.3,0,g).rotation.z=Math.PI/2}
-  return g}
-const lever=handle(-.93,false),stick=handle(.93,true);
-const lampIn=new THREE.PointLight(0xbfd4ff,.7,4,1.5);lampIn.position.set(0,.55,-.4);cabin.add(lampIn);
-const warm=new THREE.PointLight(0xffa860,.45,2,2);warm.position.set(0,-.35,-.8);cabin.add(warm);
-// live instruments
-function text(t,x,y,size=22,color='#cfe'){d.fillStyle=color;d.font=`600 ${size}px sans-serif`;d.textAlign='center';d.fillText(t,x,y)}
-function mfdBay(x){d.fillStyle='#0b0d10';d.fillRect(x-200,24,400,384);
-  for(let i=0;i<6;i++){d.fillStyle='#4a525c';d.fillRect(x-166+i*59,30,34,15);d.fillRect(x-166+i*59,388,34,15)}
-  d.fillStyle='#03131a';d.fillRect(x-180,54,360,324)}
-function mfd(){
-  const up=pos.clone().normalize(),alt=Math.max(0,pos.length()-ground_at(pos)-3),o=orbit();
-  const g=d.createLinearGradient(0,0,0,432);g.addColorStop(0,'#3a414a');g.addColorStop(1,'#1b1f25');d.fillStyle=g;d.fillRect(0,0,1536,432);
-  [268,768,1268].forEach(mfdBay);
-  // attitude
-  d.save();d.beginPath();d.rect(88,54,360,324);d.clip();d.translate(268,216);d.rotate(bank);d.translate(0,pitch*230);
-  d.fillStyle='#10253f';d.fillRect(-500,-600,1000,600);d.fillStyle='#4b4742';d.fillRect(-500,0,1000,600);
-  d.fillStyle='#fff';d.fillRect(-500,-2,1000,4);
-  for(let a=-60;a<=60;a+=10)if(a){const y=-a*Math.PI/180*230;d.fillRect(-45,y,90,2);text(a,-68,y+6,16,'#fff')}
-  d.restore();
-  d.fillStyle='#ffb454';d.fillRect(188,213,55,6);d.fillRect(293,213,55,6);d.fillRect(264,212,8,8);
-  for(const [x,label,v] of [[136,'Speed m/s',vel.length()],[400,'Height m',alt]]){d.fillStyle='rgba(0,0,0,.65)';d.fillRect(x-46,190,92,52);text(Math.round(v),x,225,26);text(label,x,262,16)}
-  // orbit display
-  const k=115/Math.max(R*1.15,o.ec<1&&vel.length()>50?o.ap+R:pos.length());
-  const m=d.createRadialGradient(748,196,5,768,216,R*k);m.addColorStop(0,'#aaa');m.addColorStop(1,'#333');d.fillStyle=m;d.beginPath();d.arc(768,216,R*k,0,7);d.fill();
-  d.strokeStyle='#1d5560';d.lineWidth=2;for(const r of [95,140]){d.beginPath();d.arc(768,216,r,0,7);d.stroke()}
-  d.fillStyle='#ffb454';d.beginPath();d.arc(768,216-pos.length()*k,8,0,7);d.fill();
-  text(landed?'Landed':o.pe>10000&&o.ec<1?'In orbit':'Flying',768,88,26);text('Orbit speed '+Math.round(Math.sqrt(MU/pos.length()))+' m/s',768,362,20);
-  // engines
-  text('Engines '+(engine?'on':'off'),1268,92,26,engine?'#6f8':'#f76');
-  [fuel/FUEL,power,thrust,liftOut].forEach((v,i)=>{const x=1142+i*84;
-    d.strokeStyle='#6aa';d.strokeRect(x-20,120,40,200);d.fillStyle=v>.85?'#ffb454':'#38c9b8';d.fillRect(x-17,317-194*v,34,194*v);text(['Fuel','Power','Thrust','Lift'][i],x,350,18)});
-  // bezel lamps, screws and glass glare
-  for(const x of [518,1018])for(let i=0;i<5;i++){d.fillStyle='#0c0e11';d.fillRect(x-30,48+i*68,60,46);d.fillStyle=[engine?'#3e6':'#533',auto?'#fb4':'#543',landed?'#3e6':'#353',warp>1?'#4cf':'#345','#667'][i];d.fillRect(x-20,56+i*68,40,7);text(['Eng','Auto','Gnd','Warp','Aux'][i],x,86+i*68,17)}
-  for(const x of [24,1512])for(const y of [22,410]){d.fillStyle='#8b929b';d.beginPath();d.arc(x,y,9,0,7);d.fill();d.fillStyle='#222';d.fillRect(x-7,y-1,14,3)}
-  const sheen=d.createLinearGradient(0,0,500,432);sheen.addColorStop(0,'rgba(255,255,255,.09)');sheen.addColorStop(.5,'rgba(255,255,255,0)');d.fillStyle=sheen;d.fillRect(0,0,1536,432);
-  dashTex.needsUpdate=true}
+import { BoxGeometry, CanvasTexture, Color, CylinderGeometry, Matrix4, SRGBColorSpace, SphereGeometry, Vector4, type BufferGeometry, type IUniform } from 'three';
+import { Kit, Solid, solidMaterial, type Look } from '../render/solid.ts';
+import { M } from './shape.ts';
+
+/** Where the pilot's eyes are, in ship axes. */
+export const EYE = { x: 0, y: 1.02, z: -8.05 };
+
+const PANEL: Look = { color: 0x33373d, rough: 0.72 }, TRIM: Look = { color: 0x1b1d20, rough: 0.85 }, SKIN: Look = { color: 0x9a9c98, rough: 0.7 }, STEEL: Look = { color: 0x9ea2a8, rough: 0.35, metal: 1 };
+
+/** A bar between two points. */
+function bar(k: Kit, a: number[], b: number[], w: number, h: number, look: Look) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]), yaw = Math.atan2(d[0], d[2]), pitch = -Math.asin(d[1] / l);
+  const m = M((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2).multiply(new Matrix4().makeRotationY(yaw)).multiply(new Matrix4().makeRotationX(pitch));
+  k.add(new BoxGeometry(w, h, l), look, m);
+}
+
+function room(): BufferGeometry {
+  const k = new Kit();
+  // windows run between a sill and a roof rail; posts carry the roof
+  const sill = [[-1.02, 0.62, -6.9], [-1.02, 0.6, -8.35], [-0.86, 0.55, -9.15], [-0.42, 0.52, -9.62], [0.42, 0.52, -9.62], [0.86, 0.55, -9.15], [1.02, 0.6, -8.35], [1.02, 0.62, -6.9]];
+  const roof = [[-0.78, 1.62, -6.9], [-0.74, 1.62, -7.95], [-0.62, 1.58, -8.45], [-0.34, 1.52, -8.78], [0.34, 1.52, -8.78], [0.62, 1.58, -8.45], [0.74, 1.62, -7.95], [0.78, 1.62, -6.9]];
+  for (let i = 0; i < 7; i++) { bar(k, sill[i], sill[i + 1], 0.11, 0.08, SKIN); bar(k, roof[i], roof[i + 1], 0.1, 0.09, SKIN); }
+  for (const i of [1, 2, 3, 4, 5, 6]) bar(k, sill[i], roof[i], i === 3 || i === 4 ? 0.05 : 0.075, 0.05, SKIN);
+  for (const i of [1, 2, 3, 4, 5, 6]) bar(k, sill[i], roof[i], i === 3 || i === 4 ? 0.028 : 0.045, 0.075, TRIM);
+  // roof, back wall, floor and side walls
+  k.add(new BoxGeometry(1.56, 0.05, 1.95), SKIN, M(0, 1.67, -7.85, 0.02));
+  k.add(new BoxGeometry(2.3, 2.6, 0.06), SKIN, M(0, 0.4, -6.88));
+  k.add(new BoxGeometry(2.3, 0.05, 3.0), TRIM, M(0, -0.45, -8.2));
+  for (const s of [-1, 1]) {
+    k.add(new BoxGeometry(0.06, 1.1, 1.6), SKIN, M(s * 1.07, 0.06, -7.6));
+    k.add(new BoxGeometry(0.06, 1.1, 1.15), SKIN, M(s * 0.98, 0.0, -8.75, 0, s * 0.28));
+    // side consoles with knobs and lit keys
+    k.add(new BoxGeometry(0.4, 0.5, 1.5), PANEL, M(s * 0.82, 0.0, -7.85));
+    k.add(new BoxGeometry(0.36, 0.02, 1.42), TRIM, M(s * 0.82, 0.26, -7.85));
+    for (let i = 0; i < 18; i++) { const x = s * (0.72 + (i % 3) * 0.1), z = -8.4 + Math.floor(i / 3) * 0.17; if ((i * 7) % 5 < 2) k.add(new CylinderGeometry(0.018, 0.022, 0.035, 14), STEEL, M(x, 0.285, z)); else k.add(new BoxGeometry(0.055, 0.02, 0.04), { color: [0xffb050, 0x7dd3a0, 0xdfe6ea][i % 3], rough: 0.5, glow: 0.35 }, M(x, 0.275, z)); }
+  }
+  // dashboard: a hood, a face that holds three screens, and rows of switches
+  k.add(new BoxGeometry(1.86, 0.03, 0.62), TRIM, M(0, 0.605, -9.24, -0.16));
+  k.add(new BoxGeometry(1.86, 0.05, 0.05), TRIM, M(0, 0.655, -8.94));
+  k.add(new BoxGeometry(1.8, 0.5, 0.05), PANEL, M(0, 0.425, -9.03, -0.3));
+  k.add(new BoxGeometry(1.74, 0.08, 0.3), PANEL, M(0, 0.15, -8.82, 0.1));
+  for (let i = 0; i < 22; i++) { const x = -0.8 + i * 0.076; k.add(new BoxGeometry(0.03, 0.012, 0.05), { color: i % 5 === 0 ? 0xff9a3c : 0xcfd6dc, rough: 0.5, glow: i % 5 === 0 ? 0.6 : 0.18 }, M(x, 0.198, -8.78, 0.1)); }
+  k.add(new BoxGeometry(0.34, 0.5, 0.9), PANEL, M(0, -0.18, -8.55));
+  // overhead switches
+  k.add(new BoxGeometry(0.62, 0.05, 0.7), PANEL, M(0, 1.63, -8.2, 0.1));
+  for (let i = 0; i < 35; i++) { const x = -0.24 + (i % 7) * 0.08, z = -8.45 + Math.floor(i / 7) * 0.12; k.add(new BoxGeometry(0.035, 0.02, 0.035), { color: [0xdfe6ea, 0x7dd3a0, 0xffb050][(i * 5) % 3], rough: 0.5, glow: (i * 11) % 4 ? 0.12 : 0.7 }, M(x, 1.6, z, 0.1)); }
+  // grab rails
+  for (const s of [-1, 1]) bar(k, [s * 0.52, 1.5, -8.5], [s * 0.6, 1.52, -7.5], 0.025, 0.025, STEEL);
+  return k.build();
+}
+function stick(): BufferGeometry {
+  const k = new Kit();
+  k.add(new CylinderGeometry(0.05, 0.065, 0.05, 20), TRIM, M(0, 0.02, 0));
+  k.add(new CylinderGeometry(0.012, 0.014, 0.12, 12), STEEL, M(0, 0.08, 0));
+  k.add(new CylinderGeometry(0.02, 0.024, 0.13, 16), { color: 0x141516, rough: 0.6 }, M(0, 0.19, 0));
+  k.add(new SphereGeometry(0.027, 18, 12), { color: 0x141516, rough: 0.5 }, M(0, 0.262, -0.006, 0, 0, 0, 1, 0.9, 1.25));
+  k.add(new CylinderGeometry(0.007, 0.007, 0.012, 10), { color: 0xd23a1e, rough: 0.4 }, M(0.008, 0.288, 0));
+  return k.build();
+}
+function lever(): BufferGeometry {
+  const k = new Kit();
+  k.add(new BoxGeometry(0.022, 0.16, 0.03), STEEL, M(0, 0.08, 0));
+  k.add(new CylinderGeometry(0.024, 0.024, 0.11, 18), { color: 0x141516, rough: 0.55 }, M(0, 0.17, 0, 0, 0, Math.PI / 2));
+  k.add(new CylinderGeometry(0.0245, 0.0245, 0.02, 18), { color: 0xd9480f, rough: 0.45 }, M(0, 0.17, 0, 0, 0, Math.PI / 2));
+  return k.build();
+}
+
+export const SCREEN = { w: 1536, h: 384 };
+/** The inside of the ship: windows, dashboard, three working screens, stick and throttle. */
+export class Cockpit {
+  readonly parts: Solid[];
+  readonly canvas = document.createElement('canvas');
+  readonly ink: CanvasRenderingContext2D;
+  private tex: CanvasTexture;
+  private inside = new Color(0.02, 0.022, 0.026);
+  private m = new Matrix4();
+  private base = { stick: M(0.74, 0.27, -8.32), lever: M(-0.72, 0.27, -8.3) };
+  private glow = new Vector4(1, 0, 0, 0);
+
+  constructor(shared: Record<string, IUniform>) {
+    this.canvas.width = SCREEN.w; this.canvas.height = SCREEN.h;
+    this.ink = this.canvas.getContext('2d')!;
+    this.tex = new CanvasTexture(this.canvas);
+    this.tex.colorSpace = SRGBColorSpace; this.tex.anisotropy = 8;
+    const mat = solidMaterial(shared, { inside: this.inside, glow: this.glow, both: true });
+    // the screens: one glowing sheet, cut into three
+    const k = new Kit(), g = new BoxGeometry(1.7, 0.36, 0.004), uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) if (i < 16 || i > 19) uv.setXY(i, 0, 0);
+    k.add(g, { color: 0xffffff, rough: 0.12, glow: 1 }, M(0, 0.445, -8.997, -0.3));
+    const face = solidMaterial(shared, { inside: this.inside, glow: this.glow });
+    face.uniforms.tScreen = { value: this.tex };
+    face.fragmentShader = face.fragmentShader.replace('uniform vec4 uGlow;', 'uniform vec4 uGlow; uniform sampler2D tScreen;').replace('vec3 base = vTint;', 'vec3 base = vec3(.012);').replace('col += vTint * vSurf.z * gl;', 'vec3 px = texture(tScreen, vUv).rgb; col += px * uGlow.x * .9;');
+    this.parts = [new Solid(room(), mat), new Solid(stick(), mat), new Solid(lever(), mat), new Solid(k.build(), face)];
+  }
+  touch() { this.tex.needsUpdate = true; }
+  /** @param light average brightness outside, so that lamps and screens stay readable by day and gentle by night */
+  update(ship: Matrix4, c: { pitch: number; yaw: number; roll: number; throttle: number }, light: number) {
+    this.glow.x = 0.05 + light;
+    this.inside.setRGB(0.13, 0.137, 0.15).multiplyScalar(0.05 + light);
+    this.parts[0].place(ship); this.parts[3].place(ship);
+    this.parts[1].place(this.m.copy(ship).multiply(this.base.stick).multiply(M(0, 0, 0, c.pitch * 0.28, -c.yaw * 0.3, -c.roll * 0.3)));
+    this.parts[2].place(this.m.copy(ship).multiply(this.base.lever).multiply(M(0, 0, 0, 0.5 - c.throttle * 1.0)));
+  }
+  show(on: boolean) { for (const p of this.parts) p.show(on, on); }
+}

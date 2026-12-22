@@ -47,9 +47,9 @@ jobs:
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
-          (cd dist && zip -r "../moon-flyer-$VERSION.zip" .)
-          gh release create "v$VERSION" "moon-flyer-$VERSION.zip" \
+          (cd dist && zip -r "../spaceship-simulator-$VERSION.zip" .)
+          gh release create "v$VERSION" "spaceship-simulator-$VERSION.zip" \
             --target "$GITHUB_SHA" \
-            --title "Moon Flyer $VERSION" \
-            --notes "Download moon-flyer-$VERSION.zip, unzip it, then use Load unpacked on your browser's extensions page." \
+            --title "Spaceship Simulator $VERSION" \
+            --notes "Download spaceship-simulator-$VERSION.zip, unzip it, then use Load unpacked on your browser's extensions page." \
             --generate-notes

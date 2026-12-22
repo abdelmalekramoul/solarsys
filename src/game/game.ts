@@ -1,0 +1,467 @@
+import { Matrix4, Quaternion, Vector3 } from 'three';
+import { C, DEG, clamp, ease, lerp } from '../core/constants.ts';
+import { dateFromSeconds, secondsFromDate } from '../core/time.ts';
+import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
+import { Sky, dirFromLatLon } from '../astro/ephemeris.ts';
+import { Autopilot, PHASE_TEXT, bodyTarget, siteTarget, type Target } from '../flight/autopilot.ts';
+import { siteById } from '../flight/places.ts';
+import { LEVELS, SHIP_REST, Ship, type Commands, type Hold, type Mode } from '../flight/ship.ts';
+import { Rocks } from '../render/rocks.ts';
+import { QUALITY, WorldView, type CameraState } from '../render/world.ts';
+import { EYE } from '../ship/cockpit.ts';
+import { ShipModel } from '../ship/model.ts';
+import { WorkerPool } from '../terrain/pool.ts';
+import { drawScreens } from '../ui/screens.ts';
+import { drawSymbols } from '../ui/symbols.ts';
+import { DOCK } from '../world/buildings.ts';
+import { Built, EARTH, stationAt } from '../world/places.ts';
+import { Sound } from './audio.ts';
+import { Input, KEYS, label, readLayout, type Action } from './input.ts';
+import type { Mission, Start } from './missions.ts';
+import { loadSettings, markDone, saveSettings, type Settings } from './settings.ts';
+
+export type Screen = 'title' | 'missions' | 'free' | 'settings' | 'controls' | 'credits' | 'flight' | 'pause' | 'map' | 'lost' | 'won';
+export type View = 'chase' | 'cockpit' | 'nose';
+export const WARPS = [1, 2, 5, 10, 50, 100, 1000, 10000, 100000];
+export const MODE_NAME: Record<Mode, string> = { main: 'Main engines', hover: 'Hover', cruise: 'Light drive' };
+export const HOLD_NAME: Record<Hold, string> = { steady: 'Steady', prograde: 'Along your path', retrograde: 'Against your path', normal: 'Orbit north', antinormal: 'Orbit south', out: 'Away from the world', in: 'At the world', target: 'At the target', level: 'Level with the horizon', free: 'Free spin' };
+const HOLDS: Hold[] = ['steady', 'level', 'prograde', 'retrograde', 'target', 'out'];
+
+const a = new Vector3(), b = new Vector3(), m = new Matrix4(), q = new Quaternion(), q2 = new Quaternion();
+const facing = (f: Vector3, up: Vector3, out = new Quaternion()) => out.setFromRotationMatrix(m.lookAt(new Vector3(), f, up));
+
+export class Game {
+  settings: Settings = loadSettings();
+  screen: Screen = 'title';
+  readonly world: WorldView;
+  readonly ship: Ship;
+  readonly pilot: Autopilot;
+  readonly model: ShipModel;
+  readonly built: Built;
+  readonly sound = new Sound();
+  readonly input: Input;
+  private pool: WorkerPool;
+  private rocks: Rocks;
+  private sky = new Sky();
+  view: View = 'chase';
+  warp = 0;
+  target: Target | null = null;
+  mission: Mission | null = null;
+  step = 0;
+  elapsed = 0;
+  readonly flags = { dark: 0 };
+  sunSeen = 1;
+  messages: { text: string; kind: 'info' | 'warn' | 'good'; at: number }[] = [];
+  /** 0 to 1 while the ground is being prepared, 1 when ready. */
+  loading = 0;
+  /** Fades the picture to black and back. */
+  private dim = 0;
+  now = 0;
+  fps = 60;
+  failed: string | null = null;
+  readonly cam: CameraState = { ref: 0, pos: new Vector3(), quat: new Quaternion(), fov: 60 };
+  readonly overlay: HTMLCanvasElement;
+  hudOn = true;
+  private lastStart: Start | null = null;
+  private slow = 0; private snap = 3; private blast = 0; private lostAt = 0; private matePos = new Vector3(); private mateVel = new Vector3();
+  private changed = new Set<() => void>();
+
+  constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement) {
+    this.overlay = overlay;
+    const cores = navigator.hardwareConcurrency || 4, S = this.settings;
+    const quality = QUALITY[S.quality === 'auto' ? (cores <= 4 ? 'medium' : 'high') : S.quality];
+    this.pool = new WorkerPool('ground.js', clamp(cores - 2, 2, 6));
+    this.world = new WorldView(canvas, this.pool, quality);
+    this.world.onlineEarth = S.onlineEarth;
+    this.world.stars.showLines(S.constellations);
+    this.model = new ShipModel(this.world.solid, this.world.post.view, this.world.scene, this.world.shadows.scene);
+    this.built = new Built(this.world.solid, this.world.scene, this.world.shadows.scene);
+    this.rocks = new Rocks(this.world.solid, this.world.scene, this.world.shadows.scene);
+    this.ship = new Ship((body, p, out) => {
+      const s = this.world.surface(body);
+      if (!s || !s.ready || s.groundAt(p, out) < 0) return false;
+      this.built.pad(body, p, out);
+      return true;
+    });
+    this.pilot = new Autopilot(this.ship);
+    this.input = new Input(overlay);
+    this.input.onAction = x => this.act(x);
+    void readLayout();
+    this.applySettings();
+    this.backdrop();
+  }
+
+  // ---- talking to the screens ----------------------------------------------------------------
+
+  subscribe(f: () => void) { this.changed.add(f); return () => { this.changed.delete(f); }; }
+  refresh() { for (const f of this.changed) f(); }
+  go(s: Screen) {
+    this.screen = s;
+    this.input.enabled = s === 'flight';
+    this.input.clear();
+    if (s === 'title' && !this.mission && this.lastStart) { this.lastStart = null; }
+    this.refresh();
+  }
+  say(text: string, kind: 'info' | 'warn' | 'good' = 'info') {
+    if (this.messages.at(-1)?.text === text && this.now - this.messages.at(-1)!.at < 3) return;
+    this.messages = [...this.messages.slice(-2), { text, kind, at: this.now }];
+    this.refresh();
+  }
+  applySettings() {
+    const S = this.settings;
+    saveSettings(S);
+    this.sound.volume = S.volume; this.sound.music = S.music;
+    this.ship.invincible = !S.tough;
+    this.world.stars.showLines(S.constellations);
+    this.refresh();
+  }
+
+  // ---- beginning a flight --------------------------------------------------------------------
+
+  /** The next moment, from t on, when the Sun stands `up` degrees above a place, in its morning. */
+  private whenSun(body: number, dir: Vector3, up: number, t: number): number {
+    const day = Math.min(Math.abs(360 / BODIES[body].spin[3]) * 86400 || 2.6e6, 3e7), high = (x: number) => { this.sky.update(x); return Math.asin(clamp(a.copy(dir).applyQuaternion(this.sky.rot[body]).dot(b.copy(this.sky.pos[body]).normalize().negate()), -1, 1)) / DEG; };
+    let best = t, gap = 1e9;
+    for (let i = 0; i <= 200; i++) { const x = t + (i / 200) * day * 1.06, h = high(x), rising = high(x + day / 2000) > h, d = Math.abs(h - up) + (rising ? 0 : 4); if (d < gap) { gap = d; best = x; } }
+    return best;
+  }
+
+  begin(start: Start, mission: Mission | null) {
+    this.lastStart = start;
+    this.mission = mission; this.step = 0; this.elapsed = 0; this.flags.dark = 0; this.messages = []; this.warp = 0; this.blast = 0; this.lostAt = 0;
+    this.pilot.stop();
+    this.target = mission?.steps[0].target ?? null;
+    const s = this.ship;
+    let t = start.time ? secondsFromDate(new Date(start.time)) : secondsFromDate(new Date());
+    s.mate = null;
+    s.gearDown = start.kind === 'site';
+    if (start.kind === 'station') {
+      // begin on the sunny side of the orbit
+      const p = new Vector3(), v = new Vector3();
+      for (let i = 0; i < 90; i++) { stationAt(t, p, v); this.sky.update(t); if (a.copy(p).normalize().dot(b.copy(this.sky.pos[EARTH]).normalize().negate()) > 0.45 && v.dot(b) > 0) break; t += 62; }
+      stationAt(t, p, v);
+      const f = v.clone().normalize();
+      s.teleport(EARTH, p.clone().addScaledVector(f, -start.away).addScaledVector(a.copy(p).normalize(), -26), v, facing(f, a), t);
+      s.level.main = 1;
+    } else {
+      const site = start.kind === 'orbit' ? null : siteById(start.site), body = BODY_INDEX[start.kind === 'orbit' ? start.body : site!.body], B = BODIES[body];
+      let dir = start.kind === 'orbit' ? dirFromLatLon(start.lat ?? 0, start.lon ?? 0) : dirFromLatLon(site!.lat, site!.lon);
+      const frame = (d: Vector3, heading: number) => { const north = new Vector3(0, 1, 0).addScaledVector(d, -d.y).normalize(), east = north.clone().cross(d); return north.multiplyScalar(Math.cos(heading * DEG)).addScaledVector(east, Math.sin(heading * DEG)); };
+      let fwd = frame(dir, start.heading ?? 90);
+      if (start.kind === 'air' && start.away) { // move back along the path
+        const ang = start.away / B.radius, d = dir.clone().multiplyScalar(Math.cos(ang)).addScaledVector(fwd, -Math.sin(ang)).normalize();
+        fwd = fwd.multiplyScalar(Math.cos(ang)).addScaledVector(dir, Math.sin(ang)).normalize(); dir = d;
+      }
+      if (start.sun !== undefined && !start.time && body) t = this.whenSun(body, dir, start.sun, t);
+      this.sky.update(t);
+      const rot = this.sky.rot[body], up = dir.clone().applyQuaternion(rot), f = fwd.clone().applyQuaternion(rot), alt = start.kind === 'site' ? 5000 : start.alt, pos = up.clone().multiplyScalar(B.radius + alt), v = new Vector3().crossVectors(this.sky.omega[body], pos);
+      if (start.kind === 'orbit') v.copy(f).multiplyScalar(B.gm ? Math.sqrt(B.gm / pos.length()) : 0);
+      if (start.kind === 'air') v.addScaledVector(f, start.speed).addScaledVector(up, start.climb ?? 0);
+      s.teleport(body, pos, v, facing(f, up), t);
+      s.level.main = 5; s.level.hover = 3; s.level.cruise = 8;
+      if (start.kind === 'site' || (start.kind === 'air' && start.mode === 'hover')) s.mode = 'hover';
+    }
+    this.view = 'chase'; this.zoom = 1; this.head.yaw = this.head.pitch = 0; this.orbitCam.yaw = start.kind === 'site' ? 0.55 : 0.25; this.orbitCam.pitch = 0.16; this.orbitCam.dist = 46; this.orbitCam.frame.copy(s.quat); this.orbitCam.idle = 0;
+    this.loading = 0; this.loadStart = this.now; this.placing = start.kind === 'site' ? start : null;
+    this.snap = 6; this.dim = 0;
+    this.go('flight');
+    this.input.enabled = false;
+  }
+  restart() { if (this.lastStart) this.begin(this.lastStart, this.mission); }
+  private loadStart = 0;
+  private placing: Extract<Start, { kind: 'site' }> | null = null;
+
+  /** Waits for real ground under the ship, then sets it down. */
+  private prepare() {
+    const s = this.ship, near = s.around.alt < 60000 && s.body.kind === 'rock', waited = this.now - this.loadStart, surf = this.world.surface(s.ref), g = { h: 0, normal: new Vector3(), size: 1e9 };
+    let ok = !near;
+    if (near && surf?.ready) {
+      const p = s.toBody(s.pos, new Vector3());
+      if (surf.groundAt(p, g) >= 0) {
+        this.built.pad(s.ref, p, g);
+        if (this.placing) { const up = s.around.up; s.pos.copy(up).multiplyScalar(s.body.radius + g.h + SHIP_REST); s.airVelocity(s.vel); }
+        ok = g.size < (s.around.alt < 9000 || this.placing ? 90 : 3000) || waited > 25;
+      }
+    }
+    const goal = ok && waited > 0.9 && this.world.visuals[s.ref].loaded !== false ? 1 : 0.94 * (1 - Math.exp(-waited / 4));
+    this.loading = Math.max(this.loading, Math.min(goal, 0.94));
+    if ((ok && waited > 0.9) || waited > 40) {
+      if (this.placing) s.park();
+      this.placing = null;
+      this.loading = 1;
+      this.snap = 3;
+      this.input.enabled = this.screen === 'flight';
+      if (this.world.onlineEarth && s.body.id === 'earth' && surf?.offline) this.say('Satellite photos are not reachable, so Earth uses the built-in map.', 'warn');
+      this.refresh();
+    }
+  }
+
+  /** The view behind the title screen: the ship low over the Moon, with the Earth rising. */
+  private backdrop() {
+    const s = this.ship, t = secondsFromDate(new Date('2026-10-22T09:00:00Z')), i = BODY_INDEX.earth;
+    this.sky.update(t);
+    const sun = this.sky.pos[i].clone().normalize().negate(), side = new Vector3(0, 1, 0).cross(sun).normalize();
+    const up = sun.clone().multiplyScalar(0.42).addScaledVector(side, 0.86).addScaledVector(new Vector3(0, 1, 0), 0.2).normalize(), pos = up.clone().multiplyScalar(BODIES[i].radius + 420e3), f = side.clone().addScaledVector(up, -side.dot(up)).normalize().negate();
+    s.gearDown = false;
+    s.teleport(i, pos, f.clone().multiplyScalar(Math.sqrt(BODIES[i].gm / pos.length())), facing(f, up), t);
+    this.orbitCam.yaw = 2.5; this.orbitCam.pitch = 0.2; this.orbitCam.dist = 40; this.orbitCam.frame.copy(s.quat);
+    this.loading = 1; this.view = 'chase'; this.target = null; this.mission = null; this.snap = 5; this.dim = 0;
+  }
+  toTitle() { this.pilot.stop(); this.warp = 0; this.backdrop(); this.lastStart = null; this.go('title'); }
+
+  // ---- orders ----------------------------------------------------------------------------------
+
+  act(x: Action | 'levelUp' | 'levelDown' | 'menu' | `level${number}`) {
+    const s = this.ship;
+    this.sound.start();
+    if (x === 'menu') {
+      if (this.screen === 'flight') { if (this.loading >= 1) this.go('pause'); } else if (this.screen === 'pause' || this.screen === 'map') this.go('flight');
+      else if (this.screen !== 'title' && this.screen !== 'lost' && this.screen !== 'won') this.go(this.lastStart ? 'pause' : 'title');
+      return;
+    }
+    if (this.screen !== 'flight' || this.loading < 1 || s.crashed) return;
+    const refuse = (r: string | null) => { if (r) { this.say(r, 'warn'); this.sound.bad(); } else this.sound.click(); return !r; };
+    switch (x) {
+      case 'levelUp': case 'levelDown': {
+        this.pilotOff();
+        s.setLevel(s.level[s.mode] + (x === 'levelUp' ? 1 : -1)); this.sound.click(); break;
+      }
+      case 'cut': s.throttle = 0; this.pilotOff(); if (s.mode === 'main' && this.input.held('cut')) this.sound.click(); break;
+      case 'hover': this.pilotOff(); { const to: Mode = s.mode === 'hover' ? 'main' : 'hover'; if (refuse(s.setMode(to))) this.say(to === 'hover' ? 'Hover: the computer holds you up.' : 'Main engines: you fly by momentum now.'); } break;
+      case 'cruise': this.pilotOff(); { const on = s.mode !== 'cruise'; if (refuse(s.setMode(on ? 'cruise' : 'main'))) this.say(on ? `Light drive on. Raise the level and hold ${label('faster')}.` : `Light drive off. You are in orbit around ${s.body.name}.`); } break;
+      case 'gear': s.gearDown = !s.gearDown; this.sound.click(); this.say(s.gearDown ? 'Wheels coming down.' : 'Wheels folding away.'); break;
+      case 'land': if (refuse(this.pilot.landHere())) this.say('Landing here.'); break;
+      case 'autopilot':
+        if (this.pilot.on) { this.pilotOff(); break; }
+        if (!this.target) { this.say(`Choose a target first: press ${label('map')}.`, 'warn'); this.sound.bad(); break; }
+        this.flyTo(this.target); break;
+      case 'hold': { const list = this.target ? HOLDS : HOLDS.filter(h => h !== 'target'); s.hold = list[(list.indexOf(s.hold) + 1) % list.length]; this.say(`Nose: ${HOLD_NAME[s.hold].toLowerCase()}.`); this.sound.click(); break; }
+      case 'view': { const list: View[] = ['chase', 'cockpit', 'nose']; this.view = list[(list.indexOf(this.view) + 1) % 3]; this.head.yaw = this.head.pitch = 0; this.zoom = 1; this.snap = 1; this.sound.click(); break; }
+      case 'map': this.go('map'); this.sound.click(); break;
+      case 'next': { const list = this.nearby(); const i = list.findIndex(t => t.name === this.target?.name); this.setTarget(list[(i + 1) % list.length]); break; }
+      case 'warpUp': this.setWarp(this.warp + 1); break;
+      case 'warpDown': this.setWarp(this.warp - 1); break;
+      case 'help': this.go('controls'); break;
+      default:
+    }
+    this.refresh();
+  }
+  private pilotOff() { if (this.pilot.on) { this.pilot.stop(); this.ship.throttle = 0; this.say('Autopilot off. You have control.'); } }
+  setTarget(t: Target | null) { this.target = t; if (t) { this.say(`Target: ${t.name}.`); this.sound.click(); } this.refresh(); }
+  flyTo(t: Target) {
+    this.target = t;
+    this.warp = 0;
+    const no = this.pilot.goTo(t);
+    if (no) { this.say(no, 'warn'); this.sound.bad(); } else { this.say(`Autopilot: flying to ${t.name}.`); this.sound.good(); }
+    this.refresh();
+  }
+  /** Everything worth pointing at, nearest first. */
+  nearby(): Target[] {
+    const l: Target[] = BODIES.map(x => bodyTarget(x.id));
+    if (this.ship.ref === EARTH) l.push({ kind: 'station', body: EARTH, name: 'Meridian Station' });
+    return l.filter(t => t.body !== this.ship.ref || t.kind === 'station').map(t => ({ t, d: this.reach(t) })).sort((x, y) => x.d - y.d).slice(0, 12).map(x => x.t);
+  }
+  reach(t: Target): number {
+    if (t.kind === 'station') return this.toStation(a).length();
+    return Autopilot.locate(this.ship, t, a);
+  }
+  /** Direction to a target from the ship. */
+  bearing(t: Target, out: Vector3): number {
+    if (t.kind === 'station') this.toStation(out); else Autopilot.locate(this.ship, t, out);
+    const l = out.length(); out.divideScalar(l || 1); return l;
+  }
+  private toStation(out: Vector3) { stationAt(this.ship.t, out, new Vector3()); return out.add(this.ship.sky.pos[EARTH]).sub(this.ship.sky.pos[this.ship.ref]).sub(this.ship.pos); }
+  closing() { return this.ship.mate ? a.copy(this.ship.vel).sub(this.ship.mate.vel).length() : 1e9; }
+  dockGap() { return this.ship.mate ? a.set(DOCK.x, DOCK.y, DOCK.z).applyQuaternion(this.built.quat).add(this.ship.mate.pos).sub(this.ship.pos).length() : 1e9; }
+
+  private topWarp(cmd: Commands): number {
+    const s = this.ship;
+    if (s.landed) return WARPS.length - 1;
+    if (s.mode === 'cruise') return 3;
+    if (!s.quiet(cmd)) return s.around.agl < 2000 || this.pilot.on ? 1 : 2;
+    const r = s.pos.length(), slow = Math.sqrt(r ** 3 / s.body.gm), fall = s.around.climb < 0 ? s.around.agl / -s.around.climb : 1e12;
+    let i = 0;
+    while (i < WARPS.length - 1 && WARPS[i + 1] < Math.min(slow * 3, fall / 2)) i++;
+    return i;
+  }
+  setWarp(i: number) {
+    const top = this.topWarp(this.commands()), n = clamp(i, 0, WARPS.length - 1);
+    if (n > top && n > this.warp) { this.say(top === 0 ? 'Time can only run faster while you coast.' : `Time can run up to ${WARPS[top]} times faster here.`, 'warn'); this.warp = Math.min(this.warp, top); } else { this.warp = n; this.sound.click(); }
+    this.refresh();
+  }
+
+  private commands(): Commands {
+    const I = this.input, inv = this.settings.invertPitch ? -1 : 1, p = I.pad(), T = I.touch;
+    const c: Commands = {
+      pitch: clamp((I.axis('noseDown', 'noseUp') + T.pitch + (p ? p.y : 0)) * inv, -1, 1), yaw: clamp(I.axis('yawLeft', 'yawRight') + I.axis('turnLeft', 'turnRight') + T.yaw + (p ? p.x : 0), -1, 1), roll: clamp(I.axis('rollLeft', 'rollRight') + (p ? (p.rb ? 1 : 0) - (p.lb ? 1 : 0) : 0), -1, 1),
+      lift: clamp(I.axis('down', 'up') + T.up + (p ? -p.ry : 0), -1, 1), side: clamp(I.axis('slideLeft', 'slideRight') + (p ? p.rx : 0), -1, 1), throttle: clamp(I.axis('slower', 'faster') + T.faster + (p ? p.rt - p.lt : 0), -1, 1), boost: I.held('boost') || T.boost, brake: I.held('cut'),
+    };
+    return c;
+  }
+
+  // ---- every frame -------------------------------------------------------------------------------
+
+  frame(ms: number) {
+    const now = ms / 1000, raw = now - this.now, dt = clamp(raw, 0.001, 0.1);
+    this.now = now;
+    if (raw < 0.5) this.pace(raw);
+    const s = this.ship, live = this.screen === 'flight' && this.loading >= 1, behind = this.screen === 'title' || !this.lastStart;
+    let cmd = this.commands();
+    if (live) {
+      const hands = Math.abs(cmd.pitch) + Math.abs(cmd.yaw) + Math.abs(cmd.roll) + Math.abs(cmd.lift) + Math.abs(cmd.side) + Math.abs(cmd.throttle) > 0.15 || cmd.boost;
+      if (this.pilot.on && hands) this.pilotOff();
+      if (this.pilot.on) { cmd = { pitch: 0, yaw: 0, roll: 0, lift: 0, side: 0, throttle: 0, boost: false, brake: false }; this.pilot.update(cmd); if (!this.pilot.on && this.pilot.message) { this.say(this.pilot.message, 'good'); this.sound.good(); } } else {
+        // W and S move the throttle; it stays where you leave it
+        if (cmd.throttle) s.throttle = clamp(s.throttle + cmd.throttle * dt * 0.75, 0, 1);
+      }
+      if (this.target) { s.targetDir ??= new Vector3(); this.bearing(this.target, s.targetDir); } else s.targetDir = null;
+      const top = this.topWarp(cmd);
+      if (this.warp > top) { this.warp = top; if (top < 2) this.say('Time is back to normal.'); }
+      s.step(dt, WARPS[this.warp], cmd);
+      this.findMate();
+      this.hear(s);
+      this.elapsed += dt;
+      this.follow(dt);
+    } else if (behind) { s.step(dt, 6, cmd); this.orbitCam.yaw += dt * 0.012; }
+    this.camera(dt, live);
+    this.draw(dt, live, cmd);
+    if (this.loading < 1) this.prepare();
+    this.dim = Math.min(1, this.dim + (this.loading >= 1 ? dt * 1.4 : 0));
+    this.pool.pump();
+  }
+
+  /** Keeps the picture smooth: draws fewer pixels when the computer is struggling. */
+  private pace(dt: number) {
+    this.fps = lerp(this.fps, 1 / Math.max(dt, 0.001), 0.05);
+    this.slow = dt > 1 / 38 ? this.slow + 1 : dt < 1 / 55 ? this.slow - 0.4 : this.slow * 0.98;
+    if (this.slow > 45) { this.world.autoScale = Math.max(0.4, this.world.autoScale * 0.86); this.slow = 0; }
+    if (this.slow < -260) { this.world.autoScale = Math.min(1, this.world.autoScale * 1.1); this.slow = 0; }
+  }
+
+  private findMate() {
+    const s = this.ship;
+    if (s.ref !== EARTH) { s.mate = null; return; }
+    stationAt(s.t, this.matePos, this.mateVel);
+    const d = this.matePos.distanceTo(s.pos), want = d < 6000 || (this.pilot.on && this.pilot.goal?.kind === 'station' && d < 7e6);
+    s.mate = want ? { pos: this.matePos, vel: this.mateVel } : null;
+  }
+
+  private warned = 0;
+  private hear(s: Ship) {
+    for (const e of s.events) {
+      if (e.type === 'touchdown') { this.sound.thump(e.value / 6); if (e.value > 9 && !s.invincible) this.say(`Hard landing: ${e.value.toFixed(1)} m/s.`, 'warn'); }
+      if (e.type === 'scrape') this.sound.thump(0.6);
+      if (e.type === 'mode' && e.value === 1) { this.say(`Light drive off: too close to ${s.body.name}. You are in orbit.`, 'warn'); this.pilot.stop(); }
+      if (e.type === 'heat' && this.now - this.warned > 1.2) { this.warned = this.now; this.sound.alarm(); this.say('The hull is burning. Turn the belly towards the flow.', 'warn'); }
+      if (e.type === 'crash') { this.blast = 1; this.sound.boom(); this.lostAt = this.now + 2.6; this.pilot.stop(); this.warp = 0; }
+    }
+    const A = s.around;
+    if (!s.landed && s.mode !== 'cruise' && A.climb < -12 && A.agl / -A.climb < 7 && A.agl < 4000 && this.now - this.warned > 0.9) { this.warned = this.now; this.sound.alarm(); this.say('Ground ahead: pull up.', 'warn'); }
+    // wheels look after themselves unless you move them
+    if (s.mode === 'hover' && !s.landed) { if (A.agl < 45 && A.climb < 0 && A.vSurf < 60 && !s.gearDown) { s.gearDown = true; } else if ((A.agl > 90 && A.vSurf > 60) && s.gearDown) s.gearDown = false; } else if (s.mode !== 'hover' && s.gearDown && A.agl > 600) s.gearDown = false;
+    if (this.lostAt && this.now > this.lostAt) { this.lostAt = 0; this.go('lost'); }
+  }
+
+  private follow(dt: number) {
+    const M = this.mission;
+    this.flags.dark = this.sunSeen < 1e-4 ? this.flags.dark + dt * WARPS[this.warp] : this.flags.dark;
+    if (!M || this.ship.crashed || this.step >= M.steps.length) return;
+    if (!M.steps[this.step].done(this)) return;
+    this.step++;
+    this.sound.good();
+    if (this.step < M.steps.length) { const t = M.steps[this.step].target; if (t) this.target = t; this.refresh(); return; }
+    markDone(M.id);
+    this.warp = 0;
+    this.go('won');
+  }
+  /** Carry on flying after a mission is complete. */
+  stay() { this.mission = null; this.go('flight'); }
+
+  readonly orbitCam = { yaw: 0.3, pitch: 0.16, dist: 46, frame: new Quaternion(), idle: 0, shake: 0 };
+  readonly head = { yaw: 0, pitch: 0 };
+  /** Binoculars: how much the view from inside is enlarged. */
+  private zoom = 1;
+  private camera(dt: number, live: boolean) {
+    const s = this.ship, L = this.input.look, O = this.orbitCam, c = this.cam, A = s.around;
+    const dx = L.x, dy = L.y;
+    L.x = L.y = 0;
+    c.ref = s.ref;
+    if (this.view === 'chase') {
+      if (L.zoom) O.dist = clamp(O.dist * Math.pow(1.14, L.zoom), 19, 320);
+      if (dx || dy) { O.yaw -= dx * 0.0052; O.pitch = clamp(O.pitch + dy * 0.0045, -1.45, 1.5); O.idle = 0; } else O.idle += dt;
+      // settle behind the ship again once it is under way and the mouse is still
+      if (live && O.idle > 5 && !s.landed && (s.throttle > 0.02 || A.vSurf > 15) && !L.dragging) { O.yaw = Math.atan2(Math.sin(O.yaw), Math.cos(O.yaw)); O.yaw *= 1 - ease(0.7, dt); O.pitch += (0.16 - O.pitch) * ease(0.7, dt); }
+      // near the ground the horizon stays level; in space the camera turns with the ship
+      const f = a.set(0, 0, -1).applyQuaternion(s.quat), flat = b.copy(f).addScaledVector(A.up, -f.dot(A.up));
+      const level = flat.lengthSq() > 0.02 && s.body.kind !== 'star' ? clamp(s.landed || s.mode === 'hover' ? 1.2 - A.agl / 90000 : 0.75 - A.agl / 40000, 0, 1) : 0;
+      q.copy(s.quat);
+      if (level > 0) { const keep = s.mode === 'hover' || s.landed ? 0 : 0.8; q.slerp(facing(flat.normalize().lerp(f, keep).normalize(), A.up, q2), level); }
+      O.frame.slerp(q, this.snap > 0 ? 1 : ease(s.mode === 'cruise' ? 5 : 3.6, dt));
+      const cp = Math.cos(O.pitch), off = b.set(Math.sin(O.yaw) * cp, Math.sin(O.pitch), Math.cos(O.yaw) * cp).multiplyScalar(O.dist).applyQuaternion(O.frame), up = a.set(0, 1, 0).applyQuaternion(O.frame), look = new Vector3().copy(s.pos).addScaledVector(up, O.dist * 0.07);
+      c.pos.copy(look).add(off);
+      // never under the ground
+      const surf = this.world.surface(s.ref), g = { h: 0, size: 0 };
+      if (surf && A.agl < 3000 && surf.groundAt(s.toBody(c.pos, new Vector3()), g) >= 0) { const r = c.pos.length(), low = s.body.radius + g.h + 1.6; if (r < low) c.pos.multiplyScalar(low / r); }
+      facing(look.sub(c.pos).normalize(), up, c.quat);
+      c.fov = this.settings.fov * (s.mode === 'cruise' ? 1 + 0.16 * clamp(Math.log10(Math.max(1, s.cruiseSpeed / 1e6)) / 3.5, 0, 1) : 1);
+    } else {
+      this.head.yaw = clamp(this.head.yaw - (dx * 0.0035) / this.zoom, -2, 2); this.head.pitch = clamp(this.head.pitch - (dy * 0.0035) / this.zoom, -0.9, 1.1);
+      if (L.zoom) this.zoom = clamp(this.zoom * Math.pow(0.86, L.zoom), 1, 12);
+      const eye = this.view === 'cockpit' ? a.set(EYE.x, EYE.y, EYE.z) : a.set(0, 0.4, -14.2);
+      c.pos.copy(s.pos).add(eye.applyQuaternion(s.quat));
+      c.quat.copy(s.quat).multiply(q.setFromAxisAngle(b.set(0, 1, 0), this.head.yaw)).multiply(q.setFromAxisAngle(b.set(1, 0, 0), this.head.pitch - (this.view === 'cockpit' ? 0.17 : 0)));
+      c.fov = (this.settings.fov + 4) / this.zoom;
+    }
+    L.zoom = 0;
+    // buffeting: air, engines and boost shake the picture a little
+    const k = s.crashed || !live ? 0 : clamp(s.dynamic / 60000, 0, 1) * 0.5 + (s.fx.boost ? 0.25 : 0) + s.fx.main * 0.1 * (s.mode === 'main' ? 1 : 0.3);
+    O.shake += (k - O.shake) * ease(5, dt);
+    if (O.shake > 0.005) { const t = this.now * 40, z = O.shake * (this.view === 'chase' ? 0.0016 : 0.003); c.quat.multiply(q.set(Math.sin(t * 1.7) * z, Math.sin(t * 2.3 + 1) * z, Math.sin(t * 1.3 + 2) * z, 1).normalize()); }
+  }
+
+  private draw(dt: number, live: boolean, cmd: Commands) {
+    const W = this.world, s = this.ship, w = innerWidth, h = innerHeight, A = s.around, rel = new Vector3().subVectors(s.pos, this.cam.pos);
+    W.resize(w, h);
+    // aberration follows real formulas below light speed; beyond it the picture just keeps narrowing
+    const beta = s.mode === 'cruise' ? Math.tanh((s.cruiseSpeed / C) * 0.8) * 0.93 : 0;
+    W.beta.copy(s.forward).multiplyScalar(beta);
+    W.place(s.sky, this.cam);
+    const gone = !!s.crashed, inside = this.view !== 'chase';
+    this.model.inside = this.view === 'cockpit' && !gone;
+    this.model.update(rel, s.quat, s.gear, this.now, { main: s.fx.main, lift: s.fx.lift, lamps: true });
+    if (gone || this.view === 'nose') this.model.hide(gone);
+    const light = clamp(W.energyHere * (0.2 * (A.density > 0.02 ? 1 : 0.35)) * Math.max(0.02, W.sunHere.g), 0.004, 0.6);
+    if (this.model.inside) { drawScreens(this); this.model.cockpit.update(this.model.matrix, { pitch: cmd.pitch, yaw: cmd.yaw, roll: cmd.roll, throttle: s.throttle }, light); }
+    const lamp = s.gear > 0.5 && !gone && W.sunHere.g < 0.35 ? 1.4 * (1 - W.sunHere.g / 0.35) : 0;
+    W.solid.uLampOn.value = lamp;
+    if (lamp) { W.solid.uLampPos.value.set(0, -1.6, -9).applyQuaternion(s.quat).add(rel); W.solid.uLampDir.value.set(0, -0.5, -0.86).normalize().applyQuaternion(s.quat); }
+    this.built.update(s.sky, s.t, i => W.surface(i), i => W.visuals[i].rel, this.now);
+    const V = W.visuals[s.ref];
+    this.rocks.update(s.body, W.surface(s.ref), V.rel, s.sky.rot[s.ref], A.agl);
+    W.post.final.u.uDim.value = this.dim * this.dim * (3 - 2 * this.dim);
+    const hot = clamp((s.skin - 900) / 1300, 0, 1.3) * (s.heat > 2e4 ? 1 : 0);
+    W.post.final.u.uHeat.value.w = this.view === 'cockpit' ? hot * 0.8 : 0;
+    this.sunSeen = 1;
+    const flow = a.copy(A.surfaceVel).normalize().applyQuaternion(q.copy(s.quat).invert()), low = s.groundKnown && A.agl < 40 && s.body.kind === 'rock' && !s.landed;
+    const vel = s.mode === 'cruise' ? s.vel : s.mate ? b.copy(s.vel).sub(s.mate.vel) : A.surfaceVel, tint = W.solid.uGround.value, sun = W.solid.uSunLight.value;
+    W.render(s.sky, dt, this.now, this.snap > 0, rel, () => {
+      this.model.glow.update(this.model.matrix, {
+        time: this.now, dt: live ? dt : 0, main: s.fx.main, lift: s.fx.lift, boost: s.fx.boost, cruise: s.mode === 'cruise', pressure: A.pressure, heat: hot, flow, vel, speed: live && (s.mode === 'cruise' || s.mate || A.agl < 12000 || A.density > 1e-4) ? vel.length() : 0, own: !inside && !gone, bright: (0.25 + 0.75 * clamp(W.sunHere.g, 0, 1)) * (s.mode === 'cruise' ? 0.6 : 0.4), blast: this.blast, at: rel,
+        ground: low ? { up: A.up, below: new Vector3().copy(rel).addScaledVector(A.up, -A.agl), height: A.agl, color: new Vector3(tint.r * sun.r, tint.g * sun.g, tint.b * sun.b).multiplyScalar(0.32), vacuum: A.density < 0.001 } : null,
+      });
+      this.model.glow.render(W.renderer, W.post.lit, W.camera);
+    });
+    this.sunSeen = W.sunSeen(rel);
+    if (this.blast > 0) this.blast = Math.max(0, this.blast - dt / 2.2);
+    if (this.snap > 0) this.snap--;
+    const air = clamp(A.pressure / 40, 0, 1);
+    this.sound.update({ main: live ? s.fx.main : 0, lift: live ? s.fx.lift : 0, rcs: live ? clamp(Math.abs(s.fx.rcs.x) + Math.abs(s.fx.rcs.y) + Math.abs(s.fx.rcs.z), 0, 1) : 0, wind: live ? clamp(Math.sqrt(s.dynamic / 30000), 0, 1) : 0, drive: live && s.mode === 'cruise' ? 0.5 + 0.5 * s.throttle : 0, pitch: s.mode === 'cruise' ? clamp(Math.log10(Math.max(1, s.cruiseSpeed / 1e4)) / 5.5, 0, 1) : 0, inside, air, quiet: gone });
+    drawSymbols(this, w, h, live || this.screen === 'pause' || this.screen === 'map');
+  }
+
+  /** What the autopilot is doing, in words. */
+  get pilotText() { return this.pilot.on ? PHASE_TEXT[this.pilot.phase] : ''; }
+  get date() { return dateFromSeconds(this.ship.t); }
+  siteTargets(body: number) { return body; }
+}
+export { KEYS, LEVELS, siteTarget };
