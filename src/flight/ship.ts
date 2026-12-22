@@ -221,7 +221,7 @@ export class Ship {
     if (!hands) {
       const dir = this.holdDirection(v2);
       if (dir) this.aim(dir, goal);
-      else if (this.mode === 'hover' && this.fx.contact && this.throttle < 0.02 && !cmd.lift) assist = false; // let the wheels find the slope
+      else if (this.mode === 'hover' && this.fx.contact && this.throttle < 0.02 && cmd.lift <= 0) assist = false; // let the wheels find the slope
       else if (this.mode === 'hover') this.level3(goal);
       else if (this.hold === 'free') assist = false;
       else if (this.around.density > 1e-9) goal.add(v3.crossVectors(this.pos, this.vel).divideScalar(this.pos.lengthSq()).applyQuaternion(qi.copy(this.quat).invert())); // follow the curve of the world
@@ -314,7 +314,7 @@ export class Ship {
       const down = want.dot(up) + vz, floor = -(0.9 + Math.max(0, agl - SHIP_REST) * 0.42);
       if (down < floor) vz += floor - down; // always arrives softly
       want.addScaledVector(up, vz);
-      const idle = this.throttle < 0.02 && !cmd.lift && !cmd.side && agl < SHIP_REST + 0.35;
+      const idle = this.throttle < 0.02 && cmd.lift <= 0 && !cmd.side && agl < SHIP_REST + 0.35;
       const need = want.sub(rel).multiplyScalar(idle ? 0 : 1.7);
       const lim = SHIP.hoverPush * (1 + Math.min(2, this.limit / 500)) * kick;
       if (need.length() > lim) need.setLength(lim);
@@ -392,7 +392,7 @@ export class Ship {
       this.omega.multiplyScalar(1 - 2.2 * dt);
     } else this.fx.contact = 0;
     // settle: once everything is calm the ship is parked and moves with the ground
-    const calm = contacts >= 2 && this.throttle < 0.02 && !cmd.lift && !cmd.side && !cmd.boost && rel.length() < 0.45 && this.omega.length() < 0.08;
+    const calm = contacts >= 2 && this.throttle < 0.02 && cmd.lift <= 0 && !cmd.side && !cmd.boost && rel.length() < 0.45 && this.omega.length() < 0.08;
     this.still = calm ? this.still + dt : 0;
     if (this.still > 0.35) this.park();
     this.ground(this.ref, this.toBody(this.pos, w3), this.g);

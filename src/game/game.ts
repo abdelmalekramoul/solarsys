@@ -30,6 +30,14 @@ const HOLDS: Hold[] = ['steady', 'level', 'prograde', 'retrograde', 'target', 'o
 const a = new Vector3(), b = new Vector3(), m = new Matrix4(), q = new Quaternion(), q2 = new Quaternion();
 const facing = (f: Vector3, up: Vector3, out = new Quaternion()) => out.setFromRotationMatrix(m.lookAt(new Vector3(), f, up));
 
+/** Shared graphics chips and small computers start one step lower. */
+function guessQuality(cores: number): 'medium' | 'high' {
+  const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const chip = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return cores <= 4 || /SwiftShader|llvmpipe|Mali|Adreno|PowerVR|Intel(?!.*Arc)|Radeon\(TM\) Graphics|Vega \d+ Graphics/i.test(chip) ? 'medium' : 'high';
+}
+
 export class Game {
   settings: Settings = loadSettings();
   screen: Screen = 'title';
@@ -69,7 +77,7 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement) {
     this.overlay = overlay;
     const cores = navigator.hardwareConcurrency || 4, S = this.settings;
-    const quality = QUALITY[S.quality === 'auto' ? (cores <= 4 ? 'medium' : 'high') : S.quality];
+    const quality = QUALITY[S.quality === 'auto' ? guessQuality(cores) : S.quality];
     this.pool = new WorkerPool('ground.js', clamp(cores - 2, 2, 6));
     this.world = new WorldView(canvas, this.pool, quality);
     this.world.onlineEarth = S.onlineEarth;
@@ -356,7 +364,7 @@ export class Game {
       if (e.type === 'crash') { this.blast = 1; this.sound.boom(); this.lostAt = this.now + 2.6; this.pilot.stop(); this.warp = 0; }
     }
     const A = s.around;
-    if (!s.landed && s.mode !== 'cruise' && A.climb < -12 && A.agl / -A.climb < 7 && A.agl < 4000 && this.now - this.warned > 0.9) { this.warned = this.now; this.sound.alarm(); this.say('Ground ahead: pull up.', 'warn'); }
+    if (!this.pilot.on && !s.landed && s.mode !== 'cruise' && A.climb < -12 && A.agl / -A.climb < 7 && A.agl < 4000 && this.now - this.warned > 0.9) { this.warned = this.now; this.sound.alarm(); this.say('Ground ahead: pull up.', 'warn'); }
     // wheels look after themselves unless you move them
     if (s.mode === 'hover' && !s.landed) { if (A.agl < 45 && A.climb < 0 && A.vSurf < 60 && !s.gearDown) { s.gearDown = true; } else if ((A.agl > 90 && A.vSurf > 60) && s.gearDown) s.gearDown = false; } else if (s.mode !== 'hover' && s.gearDown && A.agl > 600) s.gearDown = false;
     if (this.lostAt && this.now > this.lostAt) { this.lostAt = 0; this.go('lost'); }
@@ -444,6 +452,7 @@ export class Game {
     this.sunSeen = 1;
     const flow = a.copy(A.surfaceVel).normalize().applyQuaternion(q.copy(s.quat).invert()), low = s.groundKnown && A.agl < 40 && s.body.kind === 'rock' && !s.landed;
     const vel = s.mode === 'cruise' ? s.vel : s.mate ? b.copy(s.vel).sub(s.mate.vel) : A.surfaceVel, tint = W.solid.uGround.value, sun = W.solid.uSunLight.value;
+    W.blind = this.loading < 1;
     W.render(s.sky, dt, this.now, this.snap > 0, rel, () => {
       this.model.glow.update(this.model.matrix, {
         time: this.now, dt: live ? dt : 0, main: s.fx.main, lift: s.fx.lift, boost: s.fx.boost, cruise: s.mode === 'cruise', pressure: A.pressure, heat: hot, flow, vel, speed: live && (s.mode === 'cruise' || s.mate || A.agl < 12000 || A.density > 1e-4) ? vel.length() : 0, own: !inside && !gone, bright: (0.25 + 0.75 * clamp(W.sunHere.g, 0, 1)) * (s.mode === 'cruise' ? 0.6 : 0.4), blast: this.blast, at: rel,

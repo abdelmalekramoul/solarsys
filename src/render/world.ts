@@ -89,6 +89,8 @@ export class WorldView {
   /** Extra shrink applied when the computer cannot keep up. */
   autoScale = 1;
   onlineEarth = true;
+  /** Gets the ground ready without drawing, so that loading is not held up by the graphics card. */
+  blind = false;
   time = 0;
   /** Sunlight reaching the camera area, 0 to 1 per colour, after air and eclipses. */
   readonly sunHere = new Color(1, 1, 1);
@@ -381,6 +383,7 @@ export class WorldView {
         scene.children.push(x.globe!);
       }
     });
+    if (this.blind) return;
     this.stars.flushDots();
     this.stars.shared.uBeta.value.copy(this.beta);
     this.stars.shared.uPixel.value = r.domElement.height / 1000;

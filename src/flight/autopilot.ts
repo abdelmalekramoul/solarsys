@@ -187,20 +187,26 @@ export class Autopilot {
     }
   }
 
+  /** Distance to a target along the ground. Leaves the way there in `a`. */
+  private flatTo(t: Target): number {
+    Autopilot.locate(this.ship, t, a);
+    const up = this.ship.around.up;
+    return a.addScaledVector(up, -a.dot(up)).length();
+  }
+
   private landing(cmd: Commands, t: Target | null) {
     const s = this.ship, up = s.around.up, agl = s.around.agl;
-    if (s.landed) return this.stop(this.here || !t ? 'Touchdown.' : `Touchdown at ${t.name}.`);
+    if (s.landed) {
+      if (!this.here && t && this.flatTo(t) > 60) { cmd.lift = 1; return; } // parked somewhere else: take off first
+      return this.stop(this.here || !t ? 'Touchdown.' : `Touchdown at ${t.name}.`);
+    }
     if (s.mode !== 'hover') { const no = s.setMode('hover'); if (no) return this.stop(no); }
     s.level.hover = LEVELS.hover.length;
     if (agl < 220) s.gearDown = true;
     // where to, along the ground
     let flat = 0;
     a.set(0, 0, 0);
-    if (!this.here && t) {
-      Autopilot.locate(s, t, a);
-      a.addScaledVector(up, -a.dot(up));
-      flat = a.length();
-    }
+    if (!this.here && t) flat = this.flatTo(t);
     const nose = d.set(0, 0, -1).applyQuaternion(s.quat);
     if (flat > 60) {
       const dir = a.divideScalar(flat), off = Math.acos(clamp(nose.clone().addScaledVector(up, -nose.dot(up)).normalize().dot(dir), -1, 1));

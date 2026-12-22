@@ -35,6 +35,7 @@ test('hovering holds the ship still over the Moon, and it settles on its wheels'
   assert.ok(Math.abs(s.around.agl - 80) < 2 && s.around.vSurf < 0.1, `height ${s.around.agl.toFixed(2)}, speed ${s.around.vSurf.toFixed(3)}`);
   let worst = 0;
   run(s, 60, { ...idle(), lift: -1 }, 1, () => { for (const e of s.events) if (e.type === 'touchdown') worst = Math.max(worst, e.value); if (s.around.agl < SHIP_REST + 0.2) return; });
+  assert.ok(s.landed, 'it parks while the descend key is still held');
   run(s, 6);
   assert.ok(s.landed, `not parked: height ${s.around.agl.toFixed(3)}, speed ${s.around.vSurf.toFixed(3)}`);
   assert.ok(Math.abs(s.around.agl - SHIP_REST) < 0.1 && worst < 3 && s.hullHealth === 100, `rest ${s.around.agl.toFixed(3)}, touchdown ${worst.toFixed(2)} m/s, hull ${s.hullHealth}`);
@@ -103,6 +104,19 @@ test('the autopilot flies from Cape Canaveral to the Moon and lands beside Apoll
   const off = Math.hypot((lat - 20.1905) * 30323, (lon - 30.7723) * 28460);
   assert.ok(s.landed && s.body.id === 'moon' && off < 60, `${log.join(', ')}; ended ${ap.phase} ${ap.message} near ${s.body.name} ${lat.toFixed(3)}, ${lon.toFixed(3)}, ${off.toFixed(0)} m off, height ${s.around.agl.toFixed(1)}, ${s.crashed}`);
   console.log(`# trip took ${sec} s: ${log.join(', ')}`);
+});
+
+test('the autopilot takes off from the ground for a short hop to a pad nearby', () => {
+  const s = at('moon', 20.1905 + 0.07, 30.7723, SHIP_REST), ap = new Autopilot(s), pad = siteTarget(siteById('apollo17'));
+  s.setMode('hover');
+  run(s, 3);
+  assert.ok(s.landed);
+  assert.equal(ap.goTo(pad), null);
+  let sec = 0;
+  for (; sec < 240 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+  const off = Autopilot.locate(s, pad, new Vector3());
+  assert.ok(s.landed && off < 20, `${ap.phase} ${ap.message}, ${off.toFixed(0)} m off after ${sec} s, height ${s.around.agl.toFixed(1)}`);
+  console.log(`# 2 km hop in ${sec} s`);
 });
 
 test('the autopilot reaches Saturn and enters a round orbit', () => {
