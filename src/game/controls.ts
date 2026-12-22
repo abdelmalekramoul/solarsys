@@ -10,17 +10,20 @@ for(const [id,go] of <[string, () => void][]>[['flareBtn',flareTest],['toSun',ju
 function reset(){
   pos.copy(spawn).multiplyScalar(ground_at(spawn)+3);vel.set(0,0,0);
   head.set(1,0,0).addScaledVector(spawn,-spawn.x).normalize();
-  level=cruise=0;showLevel();engine=auto=hover=false;power=speed=thrust=liftOut=throttle=0;fuel=FUEL;omega.set(0,0,0);quat.copy(facing(head,spawn));camQ.copy(quat);warp=1;landed=true;orient();collide();
+  level=cruise=0;nav=-1;assist=false;limitBy='';$('lvl').value=0;showDrive();engine=auto=hover=false;power=speed=thrust=liftOut=throttle=0;fuel=FUEL;omega.set(0,0,0);quat.copy(facing(head,spawn));camQ.copy(quat);warp=1;landed=true;orient();collide();
   lampDir.copy(spawn).multiplyScalar(.6).addScaledVector(new V3().crossVectors(head,spawn),.7).addScaledVector(head,-.3).normalize();
 }
 function start(on){engine=on;if(on){speed=Math.max(0,vel.dot(orient()));landed=false}else auto=false}
 function press(k){
   if(gv.on){if(k==='escape'||k==='u')gvExit();else if(k==='m')EU.topo.value=1-EU.topo.value;return}
   if(k==='u'){gvEnter();return}
-  if(k==='r'||k==='g')setLevel(level+(k==='r'?1:-1)*((keys as any).shift?10:1));
+  if(k==='r'||k==='g')setLevel(level+(k==='r'?1:-1)*((keys as any).shift?50:1));
+  if(level&&(k==='w'||k==='s'))setLevel(Math.max(1,level+(k==='w'?1:-1)));
+  if(k==='y')nextTarget();
+  if(k==='p')flyTo();
   if(k==='b')goHome();
   if(k==='n')goSun();
-  if(level&&(k==='o'||k==='h'))setLevel(0);
+  if(level&&(k==='o'||k==='h'||k==='x'))setLevel(0);
   if(k==='x')throttle=0;
   if(k==='k'){sas=!sas;say('Stability assist '+(sas?'on':'off: the ship keeps spinning until you counter it'))}
   if(k==='j'){hover=!hover;say('Hover hold '+(hover?'on':'off'))}
@@ -40,7 +43,7 @@ const keyName=e=>/^(Key|Digit|Numpad)./.test(e.code)?e.code.replace(/^(Key|Digit
 addEventListener('keydown',e=>{const k=keyName(e);if(k===' '||k==='backspace'||k.startsWith('arrow'))e.preventDefault();keys[k]=true;if(!e.repeat)press(k)});
 addEventListener('keyup',e=>keys[keyName(e)]=false);
 addEventListener('blur',()=>{for(const k in keys)keys[k]=false});
-for(const [label,k] of [['Engine','h'],['Throttle +','w'],['Throttle −','s'],['Cut','x'],['Roll left','e'],['Roll right','q'],['Hover','j'],['Turn left','a'],['Nose up','arrowup'],['Nose down','arrowdown'],['Turn right','d'],['Climb',' '],['Descend','c'],['Orbit','o'],['Warp','warp'],['View','v'],['Telescope','t'],['Filter','f'],['Fly to Sun','n']]){
+for(const [label,k] of [['Engine','h'],['Throttle +','w'],['Throttle −','s'],['Cut','x'],['Roll left','e'],['Roll right','q'],['Hover','j'],['Drive +','r'],['Drive −','g'],['Turn left','a'],['Nose up','arrowup'],['Nose down','arrowdown'],['Turn right','d'],['Climb',' '],['Descend','c'],['Orbit','o'],['Warp','warp'],['View','v'],['Telescope','t'],['Filter','f'],['Fly to Sun','n']]){
   const b=document.createElement('button');b.textContent=label;$('touch').appendChild(b);
   b.onpointerdown=e=>{b.releasePointerCapture(e.pointerId);if(k==='warp')press(String(([1,5,20,50].indexOf(warp)+1)%4+1));else{keys[k]=true;press(k)}};
   b.onpointerup=b.onpointerleave=b.onpointercancel=()=>keys[k]=false;
@@ -68,7 +71,7 @@ function steer(dt){
     if(cmd[i])omega[ax]=Math.max(-1.2,Math.min(1.2,omega[ax]+cmd[i]*acc*dt));
     else if(sas)omega[ax]-=Math.sign(omega[ax])*Math.min(Math.abs(omega[ax]),acc*1.3*dt)});
   const w=omega.length();if(w>1e-5)quat.multiply(new THREE.Quaternion().setFromAxisAngle(omega.clone().divideScalar(w),w*dt)).normalize();
-  throttle=Math.max(0,Math.min(1,throttle+(held('w')-held('s'))*dt*.5));
+  if(!level)throttle=Math.max(0,Math.min(1,throttle+(held('w')-held('s'))*dt*.5));
   power+=Math.max(-dt,Math.min(dt*.8,(engine?1:0)-power));
   if(level)driveStep(dt);
 }

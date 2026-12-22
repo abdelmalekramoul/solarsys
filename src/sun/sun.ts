@@ -52,7 +52,7 @@ function sunFrame(dt){
   blast.seeds.forEach((s,i)=>{v.copy(U.spot.value).addScaledVector(s.d,.28+s.t*.12).normalize().multiplyScalar(SUN_R*(1+age*.13*s.v));bp.setXYZ(i,v.x,v.y,v.z)});
   wp.needsUpdate=bp.needsUpdate=true;
   sun.position.copy(lampDir).multiplyScalar(AU).sub(pos);
-  const fov=scope?Math.min(65,2*Math.asin(Math.min(1,SUN_R/sun.position.length()))*97*zoom/Math.min(1,cam.aspect)):eye?2*Math.atan(innerHeight*.0002646/(innerWidth<800?.35:.6)/2)*57.2958:65;
+  const fov=scope?Math.min(65,2*Math.asin(Math.min(1,SUN_R/sun.position.length()))*97*zoom/Math.min(1,cam.aspect)):eye?2*Math.atan(innerHeight*.0002646/(innerWidth<800?.35:.6)/2)*57.2958:65+fovKick;
   if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
   if(scope||eye){ship.visible=cabin.visible=false;const up=pos.clone().normalize();cam.position.copy(up).multiplyScalar(8);cam.up.copy(up);cam.lookAt(sun.position)}
   corona.lookAt(cam.position);

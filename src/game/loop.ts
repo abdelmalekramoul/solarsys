@@ -26,7 +26,7 @@ function loop(now){
   }
   
   if(gv.on){gvCamera(dt);ship.visible=cabin.visible=false}
-  effects();lever.rotation.x=.5-throttle;
+  driveFx(dt);if(tick%6===0)showDrive();effects();lever.rotation.x=.5-throttle;
   stick.rotation.set((held('arrowup')-held('arrowdown'))*.3,0,(held('e')-held('q'))*.3);
   if(msgT>0&&(msgT-=dt)<=0)$('msg').textContent='';
   if(tick++%6===0){hud();if(view===1)mfd()}

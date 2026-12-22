@@ -16,7 +16,7 @@ function orient(){
 }
 function coast(){ // leaving the light drive: settle into orbit around the nearest body
   const nose=orient();let c=new V3(),gm=MU;
-  if(sunPos().distanceTo(pos)<2e10){c=sunPos();gm=GMS}else if(pos.length()>6.6e7){vel.set(0,0,0);return}
+  if(sunPos().distanceTo(pos)<2e10){c=sunPos();gm=GMS}else if(earthPos.lengthSq()&&pos.distanceTo(earthPos)<5e7){c=earthPos.clone();gm=MUE}else if(pos.length()>6.6e7){vel.set(0,0,0);return}
   const r=pos.clone().sub(c),d=r.length();r.divideScalar(d);
   const t=nose.clone().addScaledVector(r,-nose.dot(r));if(t.length()<.05)t.crossVectors(r,new V3(0,1,0));
   vel.copy(t.normalize()).multiplyScalar(Math.sqrt(gm/d));
