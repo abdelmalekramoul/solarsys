@@ -31,3 +31,9 @@ Keep the unzipped folder where it is; the browser runs the game from it.
 ## Note for a developer
 The files share one global scope and are joined in the order listed in
 tsconfig.json (no import/export). Type checking is loose (strict is off).
+
+## Publish a new release
+1. Raise "version" in package.json (for example 1.0.0 to 1.0.1) and commit it.
+2. On GitHub open Actions > "build and publish release" > Run workflow.
+
+If that version already has a release, the workflow publishes nothing.
