@@ -34,6 +34,8 @@ export interface BodyDef {
   radius: number;
   /** Polar radius divided by equatorial radius. */
   squash?: number;
+  /** Colour correction of the map. */
+  tint?: [number, number, number];
   /** IAU rotation: pole RA, pole Dec, prime meridian at J2000, degrees per day. */
   spin: [number, number, number, number];
   /** Moons only: orbit radius in metres. Moons keep one face to their planet. */
@@ -95,7 +97,7 @@ const giant = (density: number, scaleHeight: number, tint: [number, number, numb
 export const BODIES: BodyDef[] = [
   { id: 'sun', name: 'Sun', parent: null, kind: 'star', gm: 1.32712440018e20, radius: 6.957e8, spin: [286.13, 63.87, 84.176, 14.1844], color: 0xfff1dd, albedo: 1, blurb: 'Our star. Its surface is about 5,500 °C and it holds 99.8% of the mass of the Solar System.' },
   { id: 'mercury', name: 'Mercury', parent: 'sun', kind: 'rock', gm: 2.2032e13, radius: 2439400, spin: [281.0103, 61.4155, 329.5988, 6.1385108], map: 'mercury', height: 'mercury', color: 0x8f8880, albedo: 0.14, rough: 0.55, craters: 1, blurb: 'The smallest planet and the closest to the Sun. Days reach 430 °C and nights fall to -180 °C.' },
-  { id: 'venus', name: 'Venus', parent: 'sun', kind: 'rock', gm: 3.24859e14, radius: 6051000, spin: [272.76, 67.16, 160.2, -1.4813688], air: VENUS_AIR, deck: { height: 62e3, map: 'venus_clouds', color: 0xf0dcae }, map: 'venus', height: 'venus', color: 0xe8d3a2, albedo: 0.69, rough: 0.35, craters: 0.05, blurb: 'Hidden under thick acid clouds. The air at the ground presses 92 times harder than on Earth.' },
+  { id: 'venus', name: 'Venus', parent: 'sun', kind: 'rock', gm: 3.24859e14, radius: 6051000, spin: [272.76, 67.16, 160.2, -1.4813688], air: VENUS_AIR, deck: { height: 62e3, map: 'venus_clouds', color: 0xf0dcae }, map: 'venus', tint: [0.5, 1.85, 2.6], height: 'venus', color: 0xe8d3a2, albedo: 0.69, rough: 0.35, craters: 0.05, blurb: 'Hidden under thick acid clouds. The air at the ground presses 92 times harder than on Earth.' },
   { id: 'earth', name: 'Earth', parent: 'sun', kind: 'rock', gm: 3.986004418e14, radius: 6371000, spin: [0, 90, 190.147, 360.9856235], air: EARTH_AIR, map: 'earth', height: 'earth', color: 0x7f9dc4, albedo: 0.37, rough: 0.45, craters: 0, blurb: 'Home. The only world known to carry oceans, breathable air and life.' },
   { id: 'moon', name: 'Moon', parent: 'earth', kind: 'rock', gm: 4.9048695e12, radius: 1737400, spin: [269.9949, 66.5392, 38.3213, 13.17635815], orbit: 384400e3, map: 'moon', height: 'moon', color: 0xa29f98, albedo: 0.12, rough: 0.5, craters: 1, patches: ['p_taurus', 'p_apollo17', 'p_tranquility', 'p_hadley', 'p_tycho', 'p_copernicus'], blurb: 'Earth’s only natural moon. Twelve people have walked here, all between 1969 and 1972.' },
   { id: 'mars', name: 'Mars', parent: 'sun', kind: 'rock', gm: 4.282837e13, radius: 3396190, spin: [317.68143, 52.8865, 176.63, 350.89198226], air: MARS_AIR, map: 'mars', height: 'mars', color: 0xc07a4e, albedo: 0.17, rough: 0.45, craters: 0.45, patches: ['p_olympus', 'p_valles', 'p_gale_wide', 'p_gale', 'p_jezero_wide', 'p_jezero'], blurb: 'A cold desert with the tallest volcano and one of the longest canyons in the Solar System.' },

@@ -42,6 +42,7 @@ uniform vec3 uShine, uShineE;    // light reflected by the planet next door
 uniform float uRadius, uTime, uOwnAir; // uOwnAir: 1 when the air on screen belongs to this world
 uniform vec2 uSlopeRange;
 uniform vec3 uTint;
+uniform float uVeil;             // share of the sunlight that thick clouds spread over the whole sky
 #ifdef TILE
 uniform sampler2D tShade, tPaint;
 uniform float uOwnShade, uPaint; uniform vec3 uPaintAt; // which corner of the photograph belongs to this tile
@@ -170,6 +171,7 @@ void main(){
     vec3 c = Pk - uAirCenter; float r = length(c), mu = dot(c, uSun) / r;
     sunC *= toSun(r, mu);
     amb = uSunE * uAir.w * skyLight(mu, r - uAir.y) * (.75 + .25 * dot(N, Up));
+    amb += dot(sunC, vec3(.4)) * max(mu, 0.) * vec3(1., .74, .46) * uVeil * (.7 + .3 * dot(N, Up)); sunC *= 1. - uVeil;
     #ifdef EARTH
       amb *= mix(.55, 1., under);
     #endif
@@ -188,7 +190,8 @@ void main(){
   col += base / PI_ * uShineE * max(dot(N, uShine), 0.);
 
   #ifdef TILE
-  if (uLampOn > 0.) { vec3 l = uLampPos - vW; float d = length(l); l /= d; col += base / PI_ * max(dot(N, l), 0.) * uLampOn * smoothstep(.86, .97, dot(-l, uLampDir)) * 900. / (d * d + 40.) * vec3(1., .95, .85); }
+  if (uLampOn > 0.) { vec3 l = uLampPos - vW; float d = length(l); l /= d; col += base / PI_ * max(dot(N, l), 0.) * uLampOn * smoothstep(.86, .97, dot(-l, uLampDir)) * 900. / (d * d + 40.) * vec3(1., .95, .85);
+    l = uLampPos + Up * 16. - vW; d = length(l); col += base / PI_ * max(dot(N, l / d), 0.) * uLampOn * 260. / (d * d + 300.) * vec3(1., .95, .85); } // floodlights all around the ship
   #endif
   #ifdef EARTH
     if (sea > 0.) {
@@ -226,7 +229,7 @@ export function groundShared(tex: { map: Texture; slopes: Texture; soil: Texture
     tMap: { value: tex.map }, tSlopes: { value: tex.slopes }, tSoil: { value: tex.soil },
     uRot: { value: new Matrix3() }, uSun: { value: new Vector3(1, 0, 0) }, uSunE: { value: new Vector3() },
     uShine: { value: new Vector3(0, 1, 0) }, uShineE: { value: new Vector3() },
-    uRadius: { value: 1 }, uOwnAir: { value: 0 }, uTime: { value: 0 }, uSlopeRange: { value: new Vector2(0, 1) }, uTint: { value: new Vector3(1, 1, 1) },
+    uRadius: { value: 1 }, uOwnAir: { value: 0 }, uTime: { value: 0 }, uSlopeRange: { value: new Vector2(0, 1) }, uTint: { value: new Vector3(1, 1, 1) }, uVeil: { value: 0 },
     uBlock: { value: [0, 0, 0, 0].map(() => new Vector4()) }, uSunAng: { value: 0.00465 },
     ...extra,
   };

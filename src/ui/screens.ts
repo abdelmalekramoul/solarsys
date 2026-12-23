@@ -20,9 +20,9 @@ export function drawScreens(g: Game) {
 
   // left: numbers
   const row = (n: number, k: string, v: string, c = INK.hud) => { text(k, 34, 62 + n * 56, 24, '#5d8f76'); text(v, 478, 62 + n * 56, 34, c, 'right', true); };
-  row(0, 'SPEED', speed(s.mode === 'cruise' ? s.cruiseSpeed : s.mate ? g.closing() : A.alt > 1e5 && s.mode === 'main' ? s.vel.length() : A.vSurf));
+  row(0, 'SPEED', speed(s.light ? s.cruiseSpeed : s.mate ? g.closing() : A.alt > 1e5 && s.mode === 'main' ? s.vel.length() : A.vSurf));
   row(1, 'HEIGHT', distance(Math.max(0, s.groundKnown ? A.agl - 3 : A.alt)));
-  row(2, 'CLIMB', speed(s.mode === 'cruise' ? 0 : A.climb), A.climb < -30 && A.agl < 3000 ? INK.red : INK.hud);
+  row(2, 'CLIMB', speed(s.light ? 0 : A.climb), A.climb < -30 && A.agl < 3000 ? INK.red : INK.hud);
   row(3, 'FORCE', `${s.gForce.toFixed(1)} g`, s.gForce > 5 ? INK.amber : INK.hud);
   row(4, 'SKIN', `${Math.round(s.skin - 273)} °C`, s.skin > 1700 ? INK.red : s.skin > 1100 ? INK.amber : INK.hud);
   row(5, 'HULL', `${Math.round(s.hullHealth)} %`, s.hullHealth < 40 ? INK.red : INK.hud);
@@ -48,7 +48,7 @@ export function drawScreens(g: Game) {
   // right: orbit
   const ox = 1024 + 170, oy = 186, B = s.body;
   text(B.name.toUpperCase(), 1048, 50, 24, INK.hud, 'left', true);
-  if (B.kind !== 'star' && s.mode !== 'cruise') {
+  if (B.kind !== 'star' && !s.light && !A.depth) {
     const o = orbitFrom(s.pos, s.vel, B.gm, up), far = o.escaping || o.ra > B.radius * 400 ? s.pos.length() * 1.6 : o.ra, scale = 118 / Math.max(far, B.radius * 1.02);
     x.fillStyle = '#143326'; x.strokeStyle = '#2f7a58'; x.lineWidth = 2; x.beginPath(); x.arc(ox, oy, B.radius * scale, 0, 7); x.fill(); x.stroke();
     // draw the path in its own plane, lowest point to the right
@@ -61,7 +61,8 @@ export function drawScreens(g: Game) {
       const col = (n: number, a: string, b: string, c = INK.hud) => { text(a, 1510, 86 + n * 66, 18, '#5d8f76', 'right'); text(b, 1510, 112 + n * 66, 22, c, 'right', true); };
       col(0, 'HIGHEST', o.escaping ? 'escaping' : distance(o.ra - B.radius)); col(1, 'LOWEST', o.rp < B.radius ? 'ground' : distance(o.rp - B.radius), o.rp < B.radius ? INK.amber : INK.hud); col(2, 'ONE TURN', duration(o.period));
     } else text('ON THE GROUND', 1048, 350, 22, '#5d8f76');
-  } else { text('LIGHT DRIVE', 1048, 100, 22, INK.amber, 'left', true); text(s.limitedBy ? `slowed by ${s.limitedBy}` : 'free space', 1048, 136, 20, '#5d8f76'); }
+  } else if (A.depth) { text(A.depth.layer.toUpperCase(), 1048, 100, 22, INK.amber, 'left', true); text(`${Math.round(A.depth.kelvin - 273).toLocaleString('en')} °C`, 1048, 140, 24); text(`${distance(A.inside * B.radius)} to centre`, 1048, 176, 20, '#5d8f76'); }
+  else if (s.light) { text(MODE_NAME[s.mode].toUpperCase(), 1048, 100, 22, INK.amber, 'left', true); text(s.limitedBy ? `slowed by ${s.limitedBy}` : 'free space', 1048, 136, 20, '#5d8f76'); }
   if (g.target) { text(g.target.name.toUpperCase(), 1048, 326, 20, INK.accent, 'left', true); text(distance(g.reach(g.target)), 1048, 356, 24, INK.accent, 'left', true); }
   g.model.cockpit.touch();
 }

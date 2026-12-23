@@ -62,7 +62,7 @@ ${DEPTH_FRAG_PARS}
 in vec3 vW, vN, vTint, vP; in vec4 vSurf; in vec2 vUv;
 out vec4 frag;
 uniform sampler2D tPaint, tSurf;
-uniform vec3 uSunDir, uSunLight, uSunRaw, uUp, uGround, uInside;
+uniform vec3 uSunDir, uSunLight, uSunRaw, uUp, uGround, uInside, uAround; // uAround: glow of the fluid when flying inside a world
 uniform vec4 uCap;      // world below: cosine of its edge, light bounce, inside air, near-shadow on
 uniform vec4 uGlow;
 uniform vec3 uLampPos, uLampDir; uniform float uLampOn;
@@ -94,9 +94,9 @@ void main(){
   vec3 ground = uGround * (uSunLight * max(muS, 0.) + sky);
   float dn = -dot(N, uUp), cap = uCap.x;
   float gw = clamp((dn + 1. - cap) / (2. - cap), 0., 1.); gw *= gw * uCap.y;
-  vec3 amb = mix(sky, ground, gw) + uInside;
+  vec3 amb = mix(sky, ground, gw) + uInside + uAround;
   vec3 R = reflect(-V, N); float edge = -dot(R, uUp) - cap;
-  vec3 mir = mix(sky * (1. + .8 * exp(-abs(dot(R, uUp)) * 5.)), ground, smoothstep(-rough - .01, rough + .01, edge) * step(.001, uCap.y)) + uInside * .6;
+  vec3 mir = mix(sky * (1. + .8 * exp(-abs(dot(R, uUp)) * 5.)), ground, smoothstep(-rough - .01, rough + .01, edge) * step(.001, uCap.y)) + uInside * .6 + uAround;
   vec3 col = vec3(0.);
   float nl = dot(N, uSunDir);
   if (nl > 0.) {
@@ -118,7 +118,7 @@ void main(){
 export function solidUniforms(air: Record<string, IUniform>, shadow: Record<string, IUniform>): Record<string, IUniform> {
   return {
     ...air, ...shadow,
-    uSunDir: { value: new Vector3(1, 0, 0) }, uSunLight: { value: new Color() }, uSunRaw: { value: new Color() }, uUp: { value: new Vector3(0, 1, 0) }, uGround: { value: new Color() },
+    uSunDir: { value: new Vector3(1, 0, 0) }, uSunLight: { value: new Color() }, uSunRaw: { value: new Color() }, uUp: { value: new Vector3(0, 1, 0) }, uGround: { value: new Color() }, uAround: { value: new Color(0, 0, 0) },
     uCap: { value: new Vector4(1, 0, 0, 0) }, uLampPos: { value: new Vector3() }, uLampDir: { value: new Vector3(0, 0, -1) }, uLampOn: { value: 0 },
   };
 }

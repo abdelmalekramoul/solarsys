@@ -67,6 +67,9 @@ export class Surface {
   private soilLevel: number;
   /** Bigger numbers give finer ground further away. */
   detail = 2.6;
+  /** A telescope pointed at this ground: only what it sees gets the full detail, the rest gets `base`. */
+  gaze: { dir: Vector3; spread: number; base: number } | null = null;
+  private gazeDir = new Vector3();
   /** Draw satellite pictures on Earth. */
   paintOn = false;
   offline = false;
@@ -103,6 +106,8 @@ export class Surface {
     const low = R + Math.min(...this.roots.map(r => r.data?.min ?? 0));
     this.horizon = Math.sqrt(Math.max(0, alt * alt - low * low));
     this.low = low;
+    if (this.gaze) this.gazeDir.copy(this.gaze.dir).applyQuaternion(inv);
+    for (const [level, u] of this.split) u.value = this.splitAt(level);
     for (const r of this.roots) this.visit(r, rel, rot, now);
     if (this.frame % 60 === 0) this.prune();
   }
@@ -166,8 +171,16 @@ export class Surface {
   private splitUniform(level: number): IUniform {
     let u = this.split.get(level);
     if (!u) this.split.set(level, (u = { value: 1 }));
-    u.value = level === 0 ? 1e30 : this.detail * tileSize(this.body.radius, level - 1) * 1.05;
+    u.value = this.splitAt(level);
     return u;
+  }
+  private splitAt(level: number) { return level === 0 ? 1e30 : this.detail * tileSize(this.body.radius, level - 1) * 1.05; }
+
+  /** How far away a tile may be, in tile widths, before it is good enough as it is. */
+  private want(n: Node): number {
+    if (!this.gaze) return this.detail;
+    const l = tmp.copy(n.center).sub(this.eye).length();
+    return l < n.size || Math.acos(Math.max(-1, Math.min(1, tmp.dot(this.gazeDir) / l))) < this.gaze.spread + (n.size * 0.75) / l ? this.detail : this.gaze.base;
   }
 
   private visit(n: Node, rel: Vector3, rot: Quaternion, now: number) {
@@ -177,7 +190,7 @@ export class Surface {
     // hidden behind the curve of the planet
     const top = this.body.radius + n.data.max, over = Math.sqrt(Math.max(0, top * top - this.low * this.low));
     if (n.level > 0 && dist > this.horizon + over + n.size * 0.2) return;
-    if (n.level < this.maxLevel && dist < n.size * this.detail) {
+    if (n.level < this.maxLevel && dist < n.size * this.want(n)) {
       n.kids ??= [0, 1, 2, 3].map(k => this.node(n.face, n.level + 1, n.x * 2 + (k & 1), n.y * 2 + (k >> 1), n));
       let all = true;
       for (const k of n.kids) if (!k.data) { this.request(k, this.distance(k), now); k.used = this.frame; all = false; }

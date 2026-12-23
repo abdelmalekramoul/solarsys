@@ -118,6 +118,9 @@ export class Stars {
     this.add(this.lines, -97);
   }
 
+  /** Leaves only the worlds: through a strong telescope the field is too narrow for stars. */
+  only(worlds: boolean) { this.group.children.forEach((c, i) => { if (i !== 1) c.visible = !worlds && (c !== this.lines || this.wantLines); }); }
+
   private wantLines = false;
   showLines(on: boolean) { this.wantLines = on; if (this.lines) this.lines.visible = on; }
   get linesShown() { return this.wantLines; }

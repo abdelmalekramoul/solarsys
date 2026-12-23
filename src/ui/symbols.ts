@@ -24,8 +24,15 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
   const taken: number[][] = [];
   const free = (l: number, t: number, ww: number, hh: number) => { if (taken.some(r => l < r[0] + r[2] && l + ww > r[0] && t < r[1] + r[3] && t + hh > r[1])) return false; taken.push([l, t, ww, hh]); return true; };
 
+  if (g.view === 'scope') { // through the telescope: only the names of the worlds in view
+    x.font = '13px B612, sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(236,234,228,.82)';
+    g.world.visuals.forEach(b => { const p = at(d.copy(b.rel).normalize()); if (inside(p, -20) && Math.hypot(p[0] - w / 2, p[1] - h / 2) < h * 0.43 && b.px < h * 0.09 && free(p[0] - 30, p[1] + Math.max(6, b.px) + 6, 60, 16)) x.fillText(b.def.name, p[0], p[1] + Math.max(6, b.px) + 15); });
+    x.shadowBlur = 0;
+    return;
+  }
+
   // the target
-  const T = g.target;
+  const T = s.keep && g.target?.kind === 'orbit' ? null : g.target;
   if (T) {
     const far = g.bearing(T, d), p = at(d), R = T.kind === 'body' ? (Math.asin(Math.min(1, BODIES[T.body].radius / Math.max(far, 1))) * f) : 0;
     x.strokeStyle = x.fillStyle = INK.accent;
@@ -48,7 +55,7 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
 
   // which way we are really moving
   const space = s.mode === 'main' && (s.around.alt > 40000 || !s.body.air) && s.around.agl > 15000, vel = s.mate ? d.copy(s.vel).sub(s.mate.vel) : space ? d.copy(s.vel) : d.copy(s.around.surfaceVel), sp = vel.length();
-  if (s.mode !== 'cruise' && !s.landed && sp > (s.mate ? 0.15 : 1.5)) {
+  if (!s.light && !s.landed && sp > (s.mate ? 0.15 : 1.5)) {
     vel.divideScalar(sp);
     x.strokeStyle = INK.hud;
     let p = at(vel);
@@ -79,7 +86,7 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
     }
   }
   // names of worlds
-  if (g.settings.labels) {
+  if (g.settings.labels && !s.around.depth) {
     x.font = '12px B612, sans-serif'; x.textAlign = 'left'; x.lineWidth = 1;
     const me = s.body, list = g.world.visuals.map((b, i) => ({ b, i })).filter(({ b, i }) => i !== s.ref && b.px < 60 && (!b.def.parent || b.def.parent === 'sun' || b.def.parent === me.id || b.def.parent === me.parent && me.parent !== 'sun' || b.px > 1.5) && !(T?.kind === 'body' && T.body === i)).sort((a, b) => b.b.px - a.b.px);
     for (const { b, i } of list) {
@@ -95,7 +102,7 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
       x.fillText(b.def.name, p[0] + r + 6, p[1]);
     }
   }
-  if (g.settings.constellations && s.around.density < 0.05) {
+  if (g.settings.constellations && !s.around.depth && s.around.density < 0.05) {
     x.font = '11px B612, sans-serif'; x.fillStyle = 'rgba(170,196,255,.6)'; x.textAlign = 'center';
     for (const n of g.world.stars.constellations) { const p = at(n.dir); if (inside(p)) x.fillText(n.name, p[0], p[1]); }
     x.fillStyle = 'rgba(236,234,228,.55)'; x.textAlign = 'left';

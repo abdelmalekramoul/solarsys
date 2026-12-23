@@ -3,20 +3,24 @@ import { Vector3 } from 'three';
 import { distance } from '../core/format.ts';
 import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
 import { bodyTarget, siteTarget, type Target } from '../flight/autopilot.ts';
-import { SITES } from '../flight/places.ts';
+import { SITES, type Site } from '../flight/places.ts';
 import { EARTH } from '../world/places.ts';
 import type { Game } from '../game/game.ts';
+import { isOpen } from '../astro/inside.ts';
 import { useGame } from './Hud.tsx';
+import { PlanetMap, spotName, underSun, type Spot } from './PlanetMap.tsx';
 
 const css = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 const kids = (id: string) => BODIES.filter(b => b.parent === id);
 const v = new Vector3();
 
-/** The Solar System from above, or one planet with its moons. Distances are squeezed so that everything fits. */
+type Way = 'ground' | 'air' | 'orbit' | 'half' | 'core';
+
+/** The Solar System from above, one planet with its moons, or a flat map of one world. Distances in space are squeezed so that everything fits. */
 export function MapScreen({ g }: { g: Game }) {
   useGame(g, 4);
-  const root = g.ship.body.parent && g.ship.body.parent !== 'sun' ? g.ship.body.parent : g.ship.body.id;
-  const [center, setCenter] = useState('sun'), [pick, setPick] = useState<Target>(g.target ?? bodyTarget(root === 'sun' ? 'earth' : root));
+  const [center, setCenter] = useState('sun'), [pick, setPick] = useState<Target>(g.target ?? bodyTarget(g.ship.body.id));
+  const [flat, setFlat] = useState(false), [spot, setSpot] = useState<Spot | null>(pick.kind === 'site' ? { lat: pick.site.lat, lon: pick.site.lon } : null), [way, setWay] = useState<Way>('ground');
   const ref = useRef<HTMLCanvasElement>(null), spots = useRef<{ x: number; y: number; r: number; i: number }[]>([]);
   const B = BODIES[pick.body], places = SITES.filter(s => s.body === B.id && s.id !== 'eclipse');
   useEffect(() => {
@@ -50,19 +54,39 @@ export function MapScreen({ g }: { g: Game }) {
     };
     draw();
     return () => cancelAnimationFrame(id);
-  }, [center, pick]);
-  const planets = kids('sun'), choose = (i: number) => { const b = BODIES[i]; setPick(bodyTarget(b.id)); if (b.parent === 'sun' && kids(b.id).length && pick.body === i) setCenter(b.id); };
-  const Row = ({ id, sub }: { id: string; sub?: boolean }) => <button class={`row${pick.body === BODY_INDEX[id] ? ' on' : ''}${sub ? ' sub' : ''}`} onClick={() => { setPick(bodyTarget(id)); setCenter(sub ? BODIES[BODY_INDEX[id]].parent! : 'sun'); }}><i style={{ background: css(BODIES[BODY_INDEX[id]].color) }} />{BODIES[BODY_INDEX[id]].name}<small>{distance(g.reach(bodyTarget(id)) - BODIES[BODY_INDEX[id]].radius)}</small></button>;
-  const open = B.parent === 'sun' ? B.id : B.parent;
+  }, [center, pick, flat]);
+  const open = isOpen(B), planets = kids('sun'), i = pick.body;
+  const take = (t: Target) => { if (t.body !== pick.body || t.kind !== 'site') setSpot(null); if (t.kind === 'site') setSpot({ lat: t.site.lat, lon: t.site.lon }); setPick(t); };
+  const choose = (n: number) => { const b = BODIES[n]; if (b.parent === 'sun' && kids(b.id).length && pick.body === n) setCenter(b.id); take(bodyTarget(b.id)); };
+  const onSpot = (s: Spot, site?: Site) => { setSpot(s); setPick(site ? siteTarget(site) : bodyTarget(B.id)); };
+  const Row = ({ id, sub }: { id: string; sub?: boolean }) => <button class={`row${i === BODY_INDEX[id] ? ' on' : ''}${sub ? ' sub' : ''}`} onClick={() => { take(bodyTarget(id)); setCenter(sub ? BODIES[BODY_INDEX[id]].parent! : 'sun'); }}><i style={{ background: css(BODIES[BODY_INDEX[id]].color) }} />{BODIES[BODY_INDEX[id]].name}<small>{distance(g.reach(bodyTarget(id)) - BODIES[BODY_INDEX[id]].radius)}</small></button>;
+  const family = B.parent === 'sun' || !B.parent ? B.id : B.parent;
+  // a chosen point becomes a target of its own, so that the autopilot can land there
+  const goal = (): Target => (spot && pick.kind === 'body' && !open ? siteTarget({ id: 'spot', name: spotName(spot), body: B.id, lat: spot.lat, lon: spot.lon, note: '' }) : pick);
+  const ways: [Way, string][] = open ? [['air', B.kind === 'star' ? 'Just above the surface' : 'Just above the clouds'], ['orbit', 'In orbit'], ['half', 'Halfway to the core'], ['core', 'In the core']] : [['ground', 'On the ground'], ['air', 'In the air, 3 km up'], ['orbit', 'In orbit']];
+  const how = ways.some(w => w[0] === way) ? way : ways[0][0];
+  const quick = () => { // without a chosen place: somewhere in the morning sunlight
+    const [sLat, sLon] = underSun(g, i), p = spot ?? { lat: sLat * 0.5 + 8, lon: ((sLon - 50 + 540) % 360) - 180 };
+    if (how === 'half' || how === 'core') g.quickGo(i, p.lat, p.lon, 'inside', how === 'core' ? 0.97 : 0.5); else g.quickGo(i, p.lat, p.lon, how);
+  };
+  const number = (k: 'lat' | 'lon', most: number) => <input type="number" step="any" min={-most} max={most} placeholder={k === 'lat' ? 'Latitude' : 'Longitude'} aria-label={k === 'lat' ? 'Latitude, north is positive' : 'Longitude, east is positive'} value={spot?.[k] ?? ''} onChange={e => { const n = parseFloat(e.currentTarget.value); if (Number.isFinite(n)) onSpot({ lat: 0, lon: 0, ...spot, [k]: Math.max(-most, Math.min(most, n)) }); }} />;
   return <div class="sheet map">
-    <div class="worlds"><h1>Map</h1><Row id="sun" />{planets.map(b => <><Row id={b.id} />{open === b.id && kids(b.id).map(k => <Row id={k.id} sub />)}</>)}</div>
-    <div class="chart"><canvas ref={ref} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = spots.current.map(q => ({ q, d: Math.hypot(q.x - mx, q.y - my) - q.r })).sort((a, b) => a.d - b.d)[0]; if (s && s.d < 24) choose(s.q.i); }} />{center !== 'sun' && <button class="small back" onClick={() => setCenter('sun')}>Whole Solar System</button>}</div>
+    <div class="worlds"><h1>Map</h1><Row id="sun" />{planets.map(b => <><Row id={b.id} />{family === b.id && kids(b.id).map(k => <Row id={k.id} sub />)}</>)}</div>
+    <div class="chart">
+      <div class="tabs"><button class={`small${!flat && center === 'sun' ? ' on' : ''}`} onClick={() => { setFlat(false); setCenter('sun'); }}>Solar System</button>{family !== 'sun' && kids(family).length > 0 && <button class={`small${!flat && center === family ? ' on' : ''}`} onClick={() => { setFlat(false); setCenter(family); }}>{BODIES[BODY_INDEX[family]].name} and moons</button>}<button class={`small${flat ? ' on' : ''}`} onClick={() => setFlat(true)}>Map of {B.kind === 'star' ? 'the Sun' : B.name}</button></div>
+      {flat ? <PlanetMap key={B.id} g={g} body={i} spot={spot} onSpot={onSpot} /> : <canvas key="space" ref={ref} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = spots.current.map(q => ({ q, d: Math.hypot(q.x - mx, q.y - my) - q.r })).sort((a, b) => a.d - b.d)[0]; if (s && s.d < 24) choose(s.q.i); }} />}
+      {flat && <p class="hint">Click anywhere to choose a place. Scroll to zoom, drag to move. The dark part is in night now.</p>}
+    </div>
     <div class="about">
       <h2>{pick.name}</h2>
       <p>{pick.kind === 'site' ? pick.site.note : B.blurb}</p>
       <dl><dt>Distance</dt><dd>{distance(Math.max(0, g.reach(pick) - (pick.kind === 'body' ? B.radius : 0)))}</dd><dt>Size across</dt><dd>{distance(B.radius * 2)}</dd><dt>Gravity</dt><dd>{(B.gm / B.radius ** 2 / 9.80665).toFixed(2)} g</dd></dl>
-      <div class="go"><button class="main" onClick={() => { g.go('flight'); g.flyTo(pick); }}>Fly there</button><button onClick={() => { g.setTarget(pick); g.go('flight'); }}>Set as target</button></div>
-      {(places.length > 0 || pick.body === EARTH) && <><h3>Places</h3><div class="places">{pick.body === EARTH && <button class={`row${pick.kind === 'station' ? ' on' : ''}`} onClick={() => setPick({ kind: 'station', body: EARTH, name: 'Meridian Station' })}>Meridian Station</button>}{places.map(s => <button class={`row${pick.name === s.name ? ' on' : ''}`} onClick={() => setPick(siteTarget(s))}>{s.name}</button>)}</div></>}
+      {pick.kind !== 'station' && <section class="quick"><h3>Quick go{spot ? ` to ${spotName(spot)}` : ''}</h3>
+        <div class="line">{number('lat', 90)}{number('lon', 180)}</div>
+        <select value={how} aria-label="Where to arrive" onChange={e => setWay(e.currentTarget.value as Way)}>{ways.map(([k, t]) => <option value={k}>{t}</option>)}</select>
+        <button class="main" onClick={quick}>Go now</button></section>}
+      <div class="go"><button onClick={() => { g.go('flight'); g.flyTo(goal()); }}>Fly there</button><button onClick={() => { g.setTarget(goal()); g.go('flight'); }}>Set as target</button><button onClick={() => { g.go('flight'); g.useScope(true, goal()); }}>Telescope</button></div>
+      {(places.length > 0 || i === EARTH) && <><h3>Places</h3><div class="places">{i === EARTH && <button class={`row${pick.kind === 'station' ? ' on' : ''}`} onClick={() => take({ kind: 'station', body: EARTH, name: 'Meridian Station' })}>Meridian Station</button>}{places.map(s => <button class={`row${pick.name === s.name ? ' on' : ''}`} onClick={() => take(siteTarget(s))}>{s.name}</button>)}</div></>}
       <button class="close" onClick={() => g.go('flight')}>Back to the ship</button>
     </div>
   </div>;

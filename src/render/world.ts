@@ -2,10 +2,12 @@ import { Color, Matrix4, Mesh, NoToneMapping, PerspectiveCamera, Quaternion, Sce
 import { AU, clamp } from '../core/constants.ts';
 import { BODIES, BODY_INDEX, type BodyDef } from '../astro/bodies.ts';
 import type { Sky } from '../astro/ephemeris.ts';
+import { isOpen } from '../astro/inside.ts';
 import { HEIGHTS } from '../terrain/heightIndex.ts';
 import type { WorkerPool } from '../terrain/pool.ts';
 import { Surface } from '../terrain/surface.ts';
 import { Air } from './air.ts';
+import { Deep } from './deep.ts';
 import { Giant, Rings } from './giant.ts';
 import { groundMaterial, groundShared, type GroundShared } from './ground.ts';
 import { Post } from './post.ts';
@@ -15,12 +17,12 @@ import { Stars } from './stars.ts';
 import { SUN_DISC, Sun } from './sun.ts';
 import { ASSETS, dataTexture, loadInto, mapTexture, pixel, setMaxMapSize, soilTexture } from './textures.ts';
 
-export interface Quality { scale: number; samples: number; detail: number; shadow: number; steps: number; maps: number }
+export interface Quality { scale: number; samples: number; detail: number; shadow: number; steps: number; maps: number; storms: number }
 export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
-  low: { scale: 0.7, samples: 2, detail: 1.7, shadow: 1024, steps: 8, maps: 4096 },
-  medium: { scale: 0.85, samples: 2, detail: 2.2, shadow: 1536, steps: 11, maps: 4096 },
-  high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192 },
-  ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192 },
+  low: { scale: 0.7, samples: 2, detail: 1.7, shadow: 1024, steps: 8, maps: 4096, storms: 0.5 },
+  medium: { scale: 0.85, samples: 2, detail: 2.2, shadow: 1536, steps: 11, maps: 4096, storms: 0.75 },
+  high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192, storms: 1 },
+  ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192, storms: 1.3 },
 };
 
 /** Survey patches that come with their own photograph. */
@@ -56,6 +58,7 @@ export interface CameraState {
   fov: number;
 }
 
+const day = new Vector3();
 const m = new Matrix4(), v = new Vector3(), w = new Vector3(), q = new Quaternion(), color = new Color();
 
 /** Share of the Sun's disc hidden by a disc R times as wide whose middle is d solar radii away. */
@@ -73,7 +76,12 @@ export class WorldView {
   readonly camera = new PerspectiveCamera(60, 1, 0.08, 4e13);
   readonly air = new Air();
   readonly stars = new Stars();
-  readonly sun = new Sun();
+  readonly sun: Sun;
+  private deep = new Deep();
+  /** The world without ground that the camera is inside of, or -1. */
+  insideOf = -1;
+  /** Clock of the storms on the Sun, in seconds. */
+  storm = 100;
   readonly shadows: Shadows;
   readonly post: Post;
   readonly visuals: Visual[];
@@ -92,10 +100,15 @@ export class WorldView {
   /** Gets the ground ready without drawing, so that loading is not held up by the graphics card. */
   blind = false;
   time = 0;
+  /** Set while the telescope is in use: which world it looks at and the direction and width of the view. */
+  gaze: { body: number; dir: Vector3; spread: number; stars: boolean; filter: boolean } | null = null;
+  /** The world the ship is at and its centre from the ship, for when the camera is somewhere else. */
+  home: { body: number; rel: Vector3 } | null = null;
   /** Sunlight reaching the camera area, 0 to 1 per colour, after air and eclipses. */
   readonly sunHere = new Color(1, 1, 1);
   readonly sunDir = new Vector3(1, 0, 0);
   energyHere = SUN_POWER;
+  private depth = 1;
   beta = new Vector3();
   airBody: BodyDef | null = null;
 
@@ -114,6 +127,7 @@ export class WorldView {
     setMaxMapSize(Math.min(quality.maps, r.capabilities.maxTextureSize));
     this.shadows = new Shadows(r, quality.shadow);
     this.post = new Post(this.air.uniforms, this.clouds, quality.steps);
+    this.sun = new Sun(this.post.view, quality.storms);
     this.solid = solidUniforms(this.air.uniforms, this.shadows.uniforms);
     loadInto(this.clouds, `${ASSETS}maps/earth_clouds.webp`, true).catch(() => {});
     loadInto(this.night, `${ASSETS}maps/earth_night.webp`, true).catch(() => {});
@@ -160,6 +174,7 @@ export class WorldView {
     x.shared.uTint.value.set(color.r, color.g, color.b);
     x.globe = this.still(new Mesh(GLOBE, groundMaterial(x.shared, {}, this.definesFor(def))));
     if (def.deck) {
+      x.shared.uVeil.value = 0.94;
       const map = def.deck.map ? mapTexture(true) : pixel(255, 255, 255, 255, true);
       const shared = groundShared({ map, slopes: pixel(128, 128, 128), soil: this.soil }, { ...this.air.uniforms });
       shared.uRadius.value = def.radius + def.deck.height;
@@ -176,7 +191,7 @@ export class WorldView {
     const x = this.visuals[i];
     if (x.asked || !x.def.map) return;
     x.asked = true;
-    loadInto(x.map!, `${ASSETS}maps/${x.def.map}.webp`).then(() => { x.loaded = true; x.shared?.uTint.value.set(1, 1, 1); }, () => { x.asked = false; });
+    loadInto(x.map!, `${ASSETS}maps/${x.def.map}.webp`).then(() => { x.loaded = true; const c = x.def.tint ?? [1, 1, 1]; x.shared?.uTint.value.set(c[0], c[1], c[2]); }, () => { x.asked = false; });
     if (x.deck && !x.deck.loaded) loadInto(x.deck.map, `${ASSETS}maps/${x.def.deck!.map}.webp`).then(() => { x.deck!.loaded = true; x.deck!.shared.uTint.value.set(1, 1, 1); }, () => {});
   }
 
@@ -244,6 +259,13 @@ export class WorldView {
         x.energy = (SUN_POWER / (r / AU) ** 2) * gain;
       }
     }
+    this.insideOf = -1;
+    for (let i = 0; i < BODIES.length; i++) {
+      const x = this.visuals[i], b = x.def;
+      if (!isOpen(b) || x.dist > b.radius) continue;
+      this.depth = x.dist / this.rim(i, sky);
+      if (this.depth < 1) this.insideOf = i;
+    }
     this.sunDir.copy(this.visuals[0].rel).normalize();
     this.energyHere = (SUN_POWER / viewerAU ** 2) * gain;
   }
@@ -292,14 +314,21 @@ export class WorldView {
     scene.children.push(this.stars.group, ...keep);
 
     // which worlds are near enough for real ground, and which one's air we should draw
-    const near = this.visuals.map((x, i) => ({ i, k: x.dist / x.def.radius })).filter(o => this.visuals[o.i].def.kind === 'rock' && o.k < 30).sort((a, b) => a.k - b.k).slice(0, 2).map(o => o.i);
-    this.visuals.forEach((x, i) => { if (x.surface && !near.includes(i) && x.dist / x.def.radius > 45) this.closeSurface(i); });
+    const near = this.visuals.map((x, i) => ({ i, k: x.dist / x.def.radius })).filter(o => this.visuals[o.i].def.kind === 'rock' && (o.k < 30 || (o.i === this.gaze?.body && o.k < 400 && this.visuals[o.i].px > 250))).sort((a, b) => a.k - b.k).slice(0, 2).map(o => o.i);
+    this.visuals.forEach((x, i) => { if (x.surface && !near.includes(i) && i !== this.home?.body && x.dist / x.def.radius > 45) this.closeSurface(i); });
+    const inI = this.insideOf;
+    if (this.home && BODIES[this.home.body].kind === 'rock' && this.home.rel.length() < BODIES[this.home.body].radius * 3) { // keep the ground solid under the ship while looking elsewhere
+      const s = this.openSurface(this.home.body);
+      s.detail = this.quality.detail; s.gaze = null;
+      s.update(this.home.rel, sky.rot[this.home.body], now);
+    }
+    this.stars.only(!!this.gaze && !this.gaze.stars);
     let airI = -1, airK = 0.006;
-    this.visuals.forEach((x, i) => { if (x.def.air && x.def.radius / x.dist > airK) { airK = x.def.radius / x.dist; airI = i; } });
+    if (inI < 0) this.visuals.forEach((x, i) => { if (x.def.air && x.def.radius / x.dist > airK) { airK = x.def.radius / x.dist; airI = i; } });
     const ab = this.airBody = airI >= 0 ? BODIES[airI] : null;
     this.air.use(r, ab);
 
-    const T = this.post.air.u, sunSeenHere = this.sunSeen(shipRel);
+    const T = this.post.air.u, sunSeenHere = inI < 0 ? this.sunSeen(shipRel) : 0;
     this.sunHere.setScalar(sunSeenHere);
     this.air.uniforms.uSunSize.value = clamp(BODIES[0].radius / this.visuals[0].dist, 0.0001, 0.2);
     T.uFog.value.w = 0;
@@ -322,6 +351,10 @@ export class WorldView {
         const mu = h.normalize().dot(x.sun);
         this.air.sunlight(ab, alt, mu, u.uSunSize.value, color);
         this.sunHere.multiply(color);
+      }
+      if (ab.kind === 'gas') { // the first haze of the cloud tops
+        const c = this.dayAt(x, w.copy(x.rel).negate(), ab), k = 1 - clamp((x.dist - this.rim(airI, sky)) / (ab.air!.scaleHeight * 0.8), 0, 1);
+        T.uFog.value.set(c.x, c.y, c.z, k * k);
       }
       if (ab.deck) {
         const k = Math.exp(-(((x.dist - ab.radius - ab.deck.height) / 5000) ** 2)), lit = clamp(v.copy(x.rel).normalize().dot(x.sun) * -1 + 0.1, 0.01, 1);
@@ -371,9 +404,10 @@ export class WorldView {
         if (alt > d.deck!.height * 3) return;
       }
       if (near1) this.openSurface(i);
-      const surf = x.surface;
+      const surf = this.home?.body === i ? null : x.surface, eyed = this.gaze?.body === i ? this.gaze : null;
       if (surf) {
-        surf.detail = this.quality.detail * clamp(60 / cam.fov, 1, 3);
+        surf.detail = this.quality.detail * clamp(60 / cam.fov, 1, eyed ? 1e5 : 3);
+        surf.gaze = eyed ? { dir: eyed.dir, spread: eyed.spread, base: this.quality.detail } : null;
         surf.paintOn = d.id === 'earth' && this.onlineEarth;
         surf.update(x.rel, sky.rot[i], now);
         if (d.patches) this.choosePatches(x, surf);
@@ -384,12 +418,18 @@ export class WorldView {
       }
     });
     if (this.blind) return;
+    if (inI >= 0) { // nothing outside can be seen from in here
+      const x = this.visuals[inI], from = v.copy(x.rel).negate().applyQuaternion(q.copy(sky.rot[inI]).invert()).clone(), lit = this.dayAt(x, v.copy(x.rel).negate(), x.def), c = color.set(x.def.color);
+      this.deep.update(x.def, from, this.depth, sky.rot[inI], lit.set(lit.x / Math.max(c.r, 0.01), lit.y / Math.max(c.g, 0.01), lit.z / Math.max(c.b, 0.01)), now, this.storm, dt);
+      scene.children.length = 0;
+      scene.children.push(this.deep.mesh, ...keep);
+    }
     this.stars.flushDots();
     this.stars.shared.uBeta.value.copy(this.beta);
     this.stars.shared.uPixel.value = r.domElement.height / 1000;
-    const S = this.visuals[0];
-    this.sun.update(S.rel, S.def.radius, this.time, v.set(1, 0, 0).applyQuaternion(cam.quaternion), w.set(0, 1, 0).applyQuaternion(cam.quaternion));
-    scene.children.push(this.sun.group);
+    const S = this.visuals[0], filter = this.gaze?.body === 0 && this.gaze.filter;
+    this.sun.update(S.rel, S.def.radius, sky.rot[0], this.time, this.storm, v.set(1, 0, 0).applyQuaternion(cam.quaternion), w.set(0, 1, 0).applyQuaternion(cam.quaternion), (2 * Math.tan((cam.fov * Math.PI) / 360)) / r.domElement.height, filter);
+    if (inI < 0) scene.children.push(this.sun.group);
 
     // shadows near the ground
     const g = this.visuals[near[0] ?? -1], surf = g?.surface;
@@ -417,8 +457,9 @@ export class WorldView {
 
     // where the Sun sits on screen
     const F = this.post.final.u, E = this.post.exposure;
+    E.uLim.value.y = filter ? 0.7 : inI < 0 ? 5 / (1 + (10 * BODIES[0].radius) / S.dist) : 5; // beside the Sun the eye cannot open wide: the sky stays black
     v.copy(this.sunDir).applyQuaternion(q.copy(cam.quaternion).invert());
-    if (v.z < 0) {
+    if (v.z < 0 && inI < 0 && !filter) {
       const x = 0.5 - (v.x / v.z) / tanX / 2, y = 0.5 - (v.y / v.z) / tanY / 2, a = Math.tan(Math.min(1.4, BODIES[0].radius / S.dist)) / 2;
       const c = this.sunHere, l = Math.max(c.r, c.g, c.b);
       const edge = clamp(1.6 - 2 * Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)), 0, 1);
@@ -431,6 +472,19 @@ export class WorldView {
     } else { F.uFlare.value.z = 0; E.uSunAt.value.w = 0; }
     F.uFx.value.set(cam.aspect, 0.055, now % 10);
     this.post.finish(r, dt, snap, overlay);
+  }
+
+  /** Distance from the centre to the edge of a flattened world, below the camera. */
+  private rim(i: number, sky: Sky): number {
+    const x = this.visuals[i], y = new Vector3().copy(x.rel).applyQuaternion(new Quaternion().copy(sky.rot[i]).invert()).divideScalar(-x.dist).y, k = x.def.squash ?? 1;
+    return x.def.radius / Math.sqrt(1 - y * y + (y * y) / (k * k));
+  }
+
+  /** Brightness of the cloud tops of a gas planet below the camera. */
+  private dayAt(x: Visual, from: Vector3, b: BodyDef): Vector3 {
+    const lit = clamp(from.normalize().dot(x.sun) * 0.9 + 0.08, 0.004, 1) * x.energy * 0.28;
+    color.set(b.color);
+    return day.set(color.r, color.g, color.b).multiplyScalar(lit);
   }
 
   /** What the ship and other built things are lit by: Sun, sky, and the world below. */
@@ -446,6 +500,20 @@ export class WorldView {
     u.uUp.value.subVectors(at, x.rel).normalize();
     color.set(d.color);
     u.uGround.value.copy(color).multiplyScalar((d.albedo * 1.1) / Math.max(0.05, 0.3 * color.r + 0.5 * color.g + 0.2 * color.b));
+    u.uAround.value.setRGB(0, 0, 0);
+    const blaze = clamp((BODIES[0].radius / this.visuals[0].dist - 0.1) / 0.6, 0, 1);
+    if (blaze > 0) u.uAround.value.setRGB(0.5, 0.24, 0.09).multiplyScalar(blaze); // next to the Sun, burning gas on every side lights the shadows
+    if (u.uLampOn.value > 0) u.uAround.value.addScalar(0.16 * u.uLampOn.value); // the floodlit ground lights the ship from below
+    if (this.insideOf >= 0) { // light comes from everywhere, a little more from below
+      const c = this.deep.light;
+      u.uAround.value.setRGB(c.x, c.y, c.z).multiplyScalar(1.5);
+      u.uUp.value.subVectors(at, this.visuals[this.insideOf].rel).normalize();
+      u.uSunDir.value.copy(u.uUp.value).negate();
+      u.uSunLight.value.setRGB(c.x, c.y, c.z).multiplyScalar(1.4);
+      u.uSunRaw.value.setScalar(0);
+      u.uCap.value.set(1, 0, 0, 0);
+      return;
+    }
     u.uCap.value.set(Math.sqrt(Math.max(0, 1 - k * k)), k * k, ab === d && x.dist < d.radius + (d.air?.top ?? 0) ? 1 : 0, this.shadows.enabled ? 1 : 0);
   }
 

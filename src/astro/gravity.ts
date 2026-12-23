@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { AU } from '../core/constants.ts';
 import { BODIES, BODY_INDEX } from './bodies.ts';
 import type { Sky } from './ephemeris.ts';
+import { packing } from './inside.ts';
 
 /** Distance inside which a body, not its parent, is the best one to measure motion against. */
 export const SOI = BODIES.map(b => {
@@ -41,10 +42,9 @@ const q = new Vector3(), s = new Vector3();
  * every other body's pull counts only by how much it differs between the ship and the body.
  */
 export function gravity(ref: number, r: Vector3, sky: Sky, out: Vector3): Vector3 {
-  const d2 = r.lengthSq(), R = BODIES[ref].radius;
-  // inside a body the pull fades to zero at the centre instead of blowing up
-  const d3 = Math.max(d2 * Math.sqrt(d2), R * R * R * 0.2);
-  out.copy(r).multiplyScalar(-BODIES[ref].gm / d3);
+  const d = r.length(), R = BODIES[ref].radius;
+  // inside a body only the part closer to the centre pulls, so the weight fades to nothing at the centre
+  out.copy(r).multiplyScalar(d < R ? (-BODIES[ref].gm * packing(BODIES[ref], d / R)) / (R * R * R) : -BODIES[ref].gm / (d * d * d));
   for (const j of PULLERS[ref]) {
     if (j === ref) continue;
     s.subVectors(sky.pos[j], sky.pos[ref]);

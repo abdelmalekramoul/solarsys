@@ -88,7 +88,7 @@ uniform vec4 uFlare;     // Sun on screen (xy), strength, how star-like it looks
 uniform vec3 uFlareC;
 uniform vec3 uFx;        // aspect, bloom, time seed
 uniform vec4 uHeat;      // re-entry glow colour and amount
-uniform float uDim;
+uniform float uDim, uBlur; // uBlur: how far out of focus a telescope is, in picture heights
 vec3 tone(vec3 x){
   // film curve applied per colour, then bright areas drift towards white; keeps blue skies blue
   x *= .82; vec3 y = clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.);
@@ -98,6 +98,7 @@ float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uFx.z) * 43
 void main(){
   vec4 ex = texture(tExpose, vec2(.5));
   vec3 c = texture(tColor, vUv).rgb;
+  if (uBlur > .0004) { float k = 1.; for (int i = 0; i < 40; i++) { float a = float(i) * 2.399963, r = sqrt((float(i) + .5) / 40.) * uBlur; c += min(texture(tColor, vUv + vec2(cos(a) / uFx.x, sin(a)) * r).rgb, vec3(12.)); k += 1.; } c /= k; }
   c = mix(c, texture(tBloom, vUv).rgb, uFx.y);
   c *= ex.r;
   float seen = ex.g;
@@ -164,7 +165,7 @@ export class Post {
       { tSrc: { value: null }, tOld: { value: null }, ...this.view, uSunAt: { value: new Vector4() }, uK: { value: new Vector3(0.2, 1, 0.05) }, uLim: { value: new Vector2(0.4, 5) }, uSunFar: { value: 1 } });
     this.final = new Pass(FINAL, {
       tColor: { value: null }, tBloom: { value: null }, tExpose: { value: null }, uFlare: { value: new Vector4() }, uFlareC: { value: new Vector3(1, 1, 1) },
-      uFx: { value: new Vector3(1, 0.06, 0) }, uHeat: { value: new Vector4(1, 0.35, 0.1, 0) }, uDim: { value: 1 },
+      uFx: { value: new Vector3(1, 0.06, 0) }, uHeat: { value: new Vector4(1, 0.35, 0.1, 0) }, uDim: { value: 1 }, uBlur: { value: 0 },
     });
   }
 

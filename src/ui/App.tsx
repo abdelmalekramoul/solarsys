@@ -72,8 +72,8 @@ function Free({ g }: { g: Game }) {
 const GROUPS: [string, [Action[] | string[], string][]][] = [
   ['Speed', [[['faster', 'slower'], 'More or less throttle, inside your level'], [['+', '−'], 'Next or previous level: this changes your top speed'], [['boost'], 'Hold for 150% of the level. It never runs out'], [['cut'], 'Cut the engines and stop']]],
   ['Steering', [[['yawLeft', 'yawRight'], 'Turn left and right'], [['noseDown', 'noseUp'], 'Nose down and up'], [['rollLeft', 'rollRight'], 'Roll'], [['up', 'down'], 'Rise and descend'], [['slideLeft', 'slideRight'], 'Slide left and right']]],
-  ['Flying', [[['hover'], 'Hover, or main engines'], [['cruise'], 'Light drive on or off, up to ten times the speed of light'], [['hold'], 'Hold the nose along your path, against it, or at the target'], [['land'], 'Land here by autopilot'], [['autopilot'], 'Fly to the target by autopilot'], [['gear'], 'Wheels']]],
-  ['Looking around', [[['view'], 'Outside, cockpit, nose'], [['map'], 'Map and targets'], [['next'], 'Next target'], [['warpDown', 'warpUp'], 'Slower or faster time'], [['Esc'], 'Menu']]],
+  ['Flying', [[['1', '2'], 'Hover, main engines'], [['3', '4', '5'], 'Light drive, faster light drive, super light drive: up to 10, 100 and 1000 times the speed of light'], [['cruise'], 'Light drive on or off'], [['orbit'], 'Auto orbit: moving, or fixed above one place'], [['hold'], 'Hold the nose along your path, against it, or at the target'], [['land'], 'Land here by autopilot'], [['autopilot'], 'Fly to the target by autopilot'], [['gear'], 'Wheels']]],
+  ['Looking around', [[['view'], 'Outside, cockpit, nose'], [['scope'], 'Telescope'], [['map'], 'Maps, targets and quick go'], [['next'], 'Next target'], [['warpDown', 'warpUp'], 'Slower or faster time, and backwards'], [['pauseTime'], 'Stop time'], [['Esc'], 'Menu']]],
 ];
 function Controls({ g }: { g: Game }) {
   return <Sheet g={g} title="Controls" wide><p class="lead">Drag to look around. Scroll to move the camera, or to look closer from inside. A game controller works too.</p><div class="columns">{GROUPS.map(([t, rows]) => <section><h3>{t}</h3><dl class="controls">{rows.map(([k, d]) => <><dt>{k.map(a => <Key a={a} />)}</dt><dd>{d}</dd></>)}</dl></section>)}</div></Sheet>;
@@ -88,7 +88,7 @@ function SettingsScreen({ g }: { g: Game }) {
     <label class="field">Field of view: {S.fov}°<input type="range" min="40" max="85" step="1" value={S.fov} onInput={e => set('fov', +e.currentTarget.value)} /></label>
     <Check k="music">Music</Check>
     <Check k="onlineEarth" again note="Loads photos of the ground near you from Esri and heights from Amazon, over the internet.">Satellite photos of Earth</Check>
-    <Check k="tough" note="Hard landings and too much heat can destroy the ship.">Realistic damage</Check>
+    <Check k="tough" note="Hard landings, heat, and the inside of the Sun and gas planets can destroy the ship.">Realistic damage</Check>
     <Check k="invertPitch">Swap nose up and nose down</Check>
     <Check k="labels">Names of planets and moons</Check>
     <Check k="constellations">Constellations and star names</Check>

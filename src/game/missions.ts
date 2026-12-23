@@ -11,6 +11,8 @@ export type Start = { time?: string; sun?: number } & (
   | { kind: 'site'; site: string; heading?: number }
   | { kind: 'orbit'; body: string; alt: number; lat?: number; lon?: number; heading?: number }
   | { kind: 'air'; site: string; alt: number; away: number; speed: number; heading: number; climb?: number; mode?: 'hover' | 'main' }
+  /** Any place on any world: on the ground, in the air above it, in orbit, or `depth` of the way to the centre. */
+  | { kind: 'spot'; body: string; lat: number; lon: number; how: 'ground' | 'air' | 'orbit' | 'inside'; depth?: number; at?: number }
   | { kind: 'station'; away: number });
 
 export interface Step { text: string; hint?: string; keys?: (Action | '−' | '+')[]; target?: Target; done: (g: Game) => boolean }
@@ -83,13 +85,13 @@ export const MISSIONS: Mission[] = [
   },
   {
     id: 'rings', title: 'Above the rings', place: 'Saturn', minutes: 5,
-    brief: 'Light from the Sun needs more than an hour to reach Saturn. Your light drive needs eight minutes. Cross the space between the planets and look down on the rings.',
+    brief: 'Light from the Sun needs more than an hour to reach Saturn. Your super light drive needs a minute and a half. Cross the space between the planets and look down on the rings.',
     start: { kind: 'orbit', body: 'earth', alt: 900e3, lat: -20, lon: 10, heading: 60, sun: 40 },
     steps: [
       { text: 'Choose Saturn as your target', hint: 'Open the map and pick Saturn, or press T until it is chosen.', keys: ['map', 'next'], done: g => g.target?.body === BODY_INDEX.saturn },
-      { text: 'Turn towards it and start the light drive', hint: 'P does everything for you. By hand: F until the nose holds the target, then J.', keys: ['autopilot', 'cruise'], target: bodyTarget('saturn'), done: g => g.ship.mode === 'cruise' },
+      { text: 'Turn towards it and start the light drive', hint: 'P does everything for you. By hand: F until the nose holds the target, then J.', keys: ['autopilot', 'cruise'], target: bodyTarget('saturn'), done: g => g.ship.light },
       { text: 'Go faster than light', hint: 'Raise the level with plus and hold W. The drive slows down by itself near worlds.', target: bodyTarget('saturn'), done: g => g.ship.cruiseSpeed > 299792458 },
-      { text: 'Arrive at Saturn', hint: 'Even at ten times the speed of light this takes eight minutes. Press this key to run time faster.', keys: ['warpUp'], target: bodyTarget('saturn'), done: g => at(g, 'saturn') && g.ship.mode === 'main' && g.ship.around.alt < 4 * BODIES[BODY_INDEX.saturn].radius },
+      { text: 'Arrive at Saturn', hint: 'Ten times the speed of light still takes eight minutes. The super light drive is a hundred times faster.', keys: ['engine5'], target: bodyTarget('saturn'), done: g => at(g, 'saturn') && g.ship.mode === 'main' && g.ship.around.alt < 4 * BODIES[BODY_INDEX.saturn].radius },
     ],
     end: 'Billions of pieces of ice, from dust to houses, in a sheet about ten metres thick.',
   },

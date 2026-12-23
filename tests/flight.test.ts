@@ -5,9 +5,12 @@ import { secondsFromDate } from '../src/core/time.ts';
 import { BODIES, BODY_INDEX } from '../src/astro/bodies.ts';
 import { dirFromLatLon, latLonFromDir } from '../src/astro/ephemeris.ts';
 import { orbitFrom } from '../src/astro/orbit.ts';
-import { Autopilot, bodyTarget, siteTarget } from '../src/flight/autopilot.ts';
+import { Autopilot, bodyTarget, fixedOrbit, movingOrbit, siteTarget } from '../src/flight/autopilot.ts';
 import { siteById } from '../src/flight/places.ts';
-import { SHIP_REST, Ship, type Commands } from '../src/flight/ship.ts';
+import { LEVELS, SHIP_REST, Ship, dayOrbit, type Commands } from '../src/flight/ship.ts';
+import { gravity } from '../src/astro/gravity.ts';
+import { insideOf } from '../src/astro/inside.ts';
+import { C } from '../src/core/constants.ts';
 
 const T0 = secondsFromDate(new Date('2026-12-22T12:00:00Z'));
 const idle = (): Commands => ({ pitch: 0, yaw: 0, roll: 0, lift: 0, side: 0, throttle: 0, boost: false, brake: false });
@@ -128,4 +131,113 @@ test('the autopilot reaches Saturn and enters a round orbit', () => {
   const o = orbitFrom(s.pos, s.vel, s.body.gm, new Vector3(0, 1, 0));
   assert.ok(o.e < 0.02, `eccentricity ${o.e}`);
   console.log(`# Saturn in ${sec} s`);
+});
+
+test('the three light drives reach 10, 100 and 1000 times the speed of light', () => {
+  for (const [m, top] of [['cruise', 10], ['fast', 100], ['super', 1000]] as const) {
+    const s = at('moon', 0, 0, 2e8);
+    // straight up out of the plane of the planets, where nothing slows the drive down
+    s.quat.setFromUnitVectors(new Vector3(0, 0, -1), new Vector3(0, 1, 0));
+    assert.equal(s.setMode(m), null);
+    s.setLevel(99);
+    s.throttle = 1;
+    run(s, 60);
+    assert.ok(Math.abs(s.cruiseSpeed / C / top - 1) < 0.02, `${m}: ${(s.cruiseSpeed / C).toFixed(1)} c`);
+    assert.equal(LEVELS[m].length, s.level[m]);
+  }
+});
+
+test('the super light drive takes the autopilot to Neptune in under two minutes', () => {
+  const s = at('earth', 0, 0, 1e6), ap = new Autopilot(s);
+  assert.equal(ap.goTo(bodyTarget('neptune')), null);
+  let sec = 0;
+  for (; sec < 400 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+  assert.ok(s.body.id === 'neptune' && s.keep && sec < 120, `${s.body.id} after ${sec} s: ${ap.message}`);
+  console.log(`# Neptune in ${sec} s`);
+});
+
+test('a ship that cannot break flies through the core of the Sun and of every gas planet and comes out again', () => {
+  for (const id of ['sun', 'jupiter', 'saturn', 'uranus', 'neptune']) {
+    const s = at(id, 10, 20, BODIES[BODY_INDEX[id]].radius * 0.5);
+    s.invincible = true;
+    s.quat.setFromUnitVectors(new Vector3(0, 0, -1), s.pos.clone().normalize().negate());
+    assert.equal(s.setMode('cruise'), null);
+    s.setLevel(20);
+    s.throttle = 1;
+    let deepest = 1, hot = 0, sec = 0;
+    for (; sec < 240 && (deepest > 0.05 || s.around.inside < 1); sec++) { run(s, 1); deepest = Math.min(deepest, s.around.inside); hot = Math.max(hot, s.around.depth?.kelvin ?? 0); }
+    assert.ok(deepest < 0.05 && s.around.inside === 1 && !s.crashed, `${id}: deepest ${deepest.toFixed(3)}, now ${s.around.inside.toFixed(2)} after ${sec} s`);
+    console.log(`# through ${id} in ${sec} s, up to ${Math.round(hot)} K`);
+  }
+  assert.equal(insideOf(BODIES[0], 0.1).layer, 'Core');
+});
+
+test('inside the Sun and gas planets the ship can stop and hover, and weight fades to nothing at the centre', () => {
+  for (const id of ['sun', 'jupiter', 'neptune']) {
+    const R = BODIES[BODY_INDEX[id]].radius, s = at(id, 0, 0, -R * 0.4);
+    s.invincible = true;
+    assert.equal(s.setMode('hover'), null);
+    run(s, 8);
+    assert.ok(s.around.vSurf < 5 && Math.abs(s.around.alt + R * 0.4) < 2000, `${id} drifts at ${s.around.vSurf}`);
+    const g = (x: number) => gravity(s.ref, new Vector3(R * x, 0, 0), s.sky, new Vector3()).length();
+    assert.ok(g(0.001) < g(1) * 0.3 && Math.abs(g(0.9999) / g(1.0001) - 1) < 0.02, `${id}: ${g(0.001)}, ${g(0.9999)}, ${g(1.0001)}`);
+  }
+});
+
+test('a fixed orbit stays above one place for a day; around the Earth it is the real 35,786 km', () => {
+  assert.ok(Math.abs(dayOrbit(BODY_INDEX.earth).radius - 42164e3) < 5e3, `${dayOrbit(BODY_INDEX.earth).radius}`);
+  for (const id of ['earth', 'mars', 'moon', 'jupiter', 'phobos', 'sun']) {
+    const s = at(id, 5, 40, BODIES[BODY_INDEX[id]].radius * 0.5 + 2e5), ap = new Autopilot(s), day = dayOrbit(s.ref);
+    assert.equal(ap.goTo(fixedOrbit(s.ref, 5, 40)), null);
+    let sec = 0;
+    for (; sec < 300 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+    assert.ok(s.keep?.fixed, `${id}: ${ap.phase} ${ap.message} after ${sec} s`);
+    assert.equal(s.keep.natural, day.natural, id);
+    for (let i = 0; i < 50; i++) s.step(1 / 60, 1e5, idle());
+    const [lat, lon] = latLonFromDir(s.toBody(s.pos, new Vector3()));
+    assert.ok(Math.abs(lon - 40) < 0.05 && Math.abs(lat - (day.natural ? 0 : 5)) < 0.05 && Math.abs(s.pos.length() / day.radius - 1) < 1e-4, `${id}: ${lat}, ${lon}, ${s.pos.length() / day.radius}`);
+    if (day.natural) assert.ok(Math.abs(s.vel.lengthSq() * s.pos.length() / s.body.gm - 1) < 0.01, `${id} is held at the speed gravity asks for`);
+    console.log(`# fixed above ${id} in ${sec} s, ${day.natural ? 'by gravity' : 'held by the engines'}`);
+  }
+});
+
+test('a moving orbit runs at the right speed, and any engine command ends it', () => {
+  const s = at('earth', 20, 0, 900e3), ap = new Autopilot(s);
+  assert.equal(ap.goTo(movingOrbit(s, s.ref, 400e3, 'poles')), null);
+  for (let i = 0; i < 200 && ap.on; i++) run(s, 1, idle(), 1, c => ap.update(c));
+  assert.ok(s.keep && !s.keep.fixed && Math.abs(s.around.alt - 400e3) < 50, `${ap.message} at ${s.around.alt}`);
+  assert.ok(Math.abs(s.vel.length() - 7672) < 10, `${s.vel.length()}`);
+  let north = 0;
+  for (let i = 0; i < 600; i++) { s.step(1 / 60, 600, idle()); north = Math.max(north, latLonFromDir(s.toBody(s.pos, new Vector3()))[0]); }
+  assert.ok(north > 89 && Math.abs(s.around.alt - 400e3) < 50);
+  // time can also run backwards there
+  const p = s.pos.clone();
+  s.step(1 / 60, 1000, idle()); s.step(1 / 60, -1000, idle());
+  assert.ok(p.distanceTo(s.pos) < 1);
+  s.throttle = 0.5;
+  run(s, 1);
+  assert.equal(s.keep, null);
+});
+
+test('the ship lands on every rocky world, from orbit', () => {
+  for (const b of BODIES.filter(x => x.kind === 'rock')) {
+    const s = at(b.id, 10, 30, Math.max((b.air?.top ?? 0) * 1.5, b.radius * 0.4, 5000)), ap = new Autopilot(s);
+    s.gearDown = false;
+    assert.equal(ap.landHere(), null, b.id);
+    let sec = 0;
+    for (; sec < 500 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+    const [lat, lon] = latLonFromDir(s.toBody(s.pos, new Vector3()));
+    assert.ok(s.landed && !s.crashed && s.hullHealth === 100 && s.body.id === b.id, `${b.id}: ${ap.phase} ${ap.message}, ${s.body.id}, height ${s.around.agl.toFixed(0)}, speed ${s.around.vSurf.toFixed(1)} after ${sec} s, ${s.crashed}, hull ${s.hullHealth}`);
+    console.log(`# landed on ${b.id} in ${sec} s at ${lat.toFixed(1)}, ${lon.toFixed(1)}`);
+  }
+});
+
+test('changing the date keeps a parked ship on its spot', () => {
+  const s = at('mars', 18, 77, SHIP_REST);
+  s.setMode('hover');
+  run(s, 4);
+  s.setTime(s.t + 86400 * 1000.3);
+  const [lat, lon] = latLonFromDir(s.toBody(s.pos, new Vector3()));
+  assert.ok(s.landed && Math.abs(lat - 18) < 1e-3 && Math.abs(lon - 77) < 1e-3);
+  assert.ok(Math.abs(s.around.agl - SHIP_REST) < 0.1);
 });

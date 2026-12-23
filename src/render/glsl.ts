@@ -15,6 +15,15 @@ float viewDepth(float d){
 }
 `;
 
+/** The reverse: lets a shader place what it draws at a point given from the camera, in world axes. Needs the same view uniforms. */
+export const WRITE_DEPTH = /* glsl */ `
+uniform float uNear, uFar, uLogDepth; uniform vec3 uFwd;
+void writeDepth(vec3 p){
+  float z = max(dot(p, uFwd), uNear);
+  gl_FragDepth = uLogDepth > 0. ? log2(z + 1.) * uLogDepth * .5 : uNear * (uFar - z) / (z * (uFar - uNear));
+}
+`;
+
 export const NOISE = /* glsl */ `
 float hash12(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float hash13(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
