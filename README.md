@@ -1,15 +1,15 @@
-# Spaceship Simulator for Android
+# Spaceship Simulator, native Android
 
 Fly a spaceship through the real Solar System, on your phone. The worlds have their real size, place, gravity, terrain and light.
 
-This branch is the Android version. The browser extension lives on the branch `spaceship-simulator-game-by-opus`.
+This version is a real Android game. It is written in C++ and draws straight on the graphics chip of the phone with OpenGL ES. There is no browser inside and no web code. The older app that shows the web version is on the branch `solarsys-android-project`, and the browser extension is on `spaceship-simulator-game-by-opus`.
 
 ## Install
-1. On your phone, open the Releases page of this repository and download the newest `spaceship-simulator-….apk`.
+1. On your phone, open the Releases page of this repository and download the newest `solarsys-native-….apk`.
 2. Open the downloaded file. Android asks once if your browser may install apps: allow it.
 3. Press Install. Play Protect may say that it does not know the developer: choose to install anyway.
 
-It needs Android 8 or newer, about 60 MB, and an up-to-date Android System WebView (the Play Store updates it by itself). A phone with 4 GB of memory or more is best.
+It needs Android 8 or newer, OpenGL ES 3 and about 60 MB. A phone with 4 GB of memory or more is best. It is called "Spaceship Native" and stays beside the older app.
 
 ## Controls
 
@@ -27,7 +27,13 @@ It needs Android 8 or newer, about 60 MB, and an up-to-date Android System WebVi
 
 A Bluetooth game controller or keyboard works too.
 
-If the picture is slow, choose Low in Settings > Picture quality. The game also draws fewer pixels by itself when the phone struggles.
+## Graphics
+Open Menu > Settings. You can change everything while you fly.
+
+- **Picture quality**: Automatic, Low, Medium, High or Ultra. Automatic looks at the graphics chip of your phone.
+- **Sharpness**, **frame rate** (30 to 120) and **angle of view**.
+- **Keep it smooth**: the game draws fewer pixels by itself when the phone struggles.
+- **Show frames per second**: tells you what your phone can do.
 
 ## What is real and what is not
 Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions.
@@ -37,34 +43,27 @@ Invented: the ship "Petrel", its endless fuel and its hull that survives the cor
 Near the ground on Earth the app loads satellite photos over the internet. Without a connection it uses the built-in map. You can turn the photos off in Settings.
 
 ## Build it yourself
-GitHub builds the app after every push to this branch, so you need nothing on your own computer. To build it at home:
-1. Install Node.js (version 22.18 or newer) and Android Studio.
-2. In the project folder run: npm install, then npm run build.
-3. Open the `android` folder in Android Studio and press Run.
+GitHub builds the app after every push to this branch, so you need nothing on your own computer. To build it at home you need the Android SDK with NDK 28.2.13676358 and CMake 3.22.1:
 
-`npm start` opens the game in a browser, `npm run check` checks the types and `npm test` tests the orbits and the flying.
+```
+cd android && ./gradlew assembleRelease
+```
 
-## Where things are (src folder)
-- astro: the worlds, where they are at any moment, gravity, what is inside them
-- terrain: ground built from survey heights, in background threads
-- render: picture: ground, air, clouds, Sun and its storms, inside of worlds, stars, shadows, rocks
-- ship: shape of the ship, cockpit, flames
-- flight: engines, air, landing, light drive, autopilot
-- world: space station and landing bases
-- game: main loop, telescope, keyboard, sound, missions, settings
-- ui: screens, instruments, panels, maps (TSX)
-- extension: what happens when you click the icon in the browser version
+The same game code also runs on Linux without a window. `check` flies to a place and saves a picture, and `physics` tests the laws of flight:
 
-The `android` folder holds the app around the game: it shows the page on the whole screen, hands it its files, handles the back button, and fetches the ground photos of Earth.
+```
+cmake -S cpp -B build -G Ninja -DVERSION=test && ninja -C build
+ASSETS=assets ./build/physics
+ASSETS=assets ./build/check site:jezero picture.png 1200 540
+```
 
-The maps are in dist/assets. The build leaves them alone.
+To publish a release, write a new version number in the file `VERSION` and push. A version with a dash in it, like `3.1.0-test`, is built and tested but not published.
 
-## Publish a new release
-1. Raise "version" in package.json and commit it.
-2. On GitHub open Actions > "build and publish release" > Run workflow, and choose the branch `solarsys-android-project`.
+| Folder | What is in it |
+| --- | --- |
+| `cpp` | The game: flight, orbits, terrain, drawing, sound, instruments |
+| `assets/shaders` | The programs that run on the graphics chip |
+| `android` | The small Android part: window, touch, vibration, downloads |
+| `assets` | Maps, heights, models, letters, stars |
 
-If that version already has a release, the workflow publishes nothing.
-
-The app is signed with `android/app/shared.keystore`, whose password everyone can read. That is fine for installing it yourself. For Google Play, make a private key and keep it out of the repository.
-
-Sources of the maps and data are listed in CREDITS.md.
+Credits and licences are in [CREDITS.md](CREDITS.md).

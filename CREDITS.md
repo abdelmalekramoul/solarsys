@@ -14,4 +14,4 @@
 
 **Positions.** Planets: approximate elements by JPL. Moon: Jean Meeus, Astronomical Algorithms. Rotation: IAU Working Group on Cartographic Coordinates.
 
-**Software and letters.** three.js (MIT), Preact (MIT), B612 typeface (SIL Open Font License 1.1).
+**Software and letters.** stb_image and stb_truetype by Sean Barrett (public domain or MIT), etcpak by Bartosz Taudul (BSD 3-Clause, see `third_party/etcpak/LICENSE.txt`), Android native app glue (Apache 2.0), B612 typeface (SIL Open Font License 1.1).
