@@ -2,6 +2,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
+#include <thread>
 #include <EGL/egl.h>
 #include "../ui.h"
 #include "device.h"
@@ -9,7 +11,8 @@
 static void tap(Ui& u, double x, double y) { u.touch(1, Ui::Down, x, y); u.touch(1, Ui::Up, x, y); }
 static void run(Game& g, double seconds, double dt = 1 / 30.) { for (double t = 0; t < seconds; t += dt) g.frame(dt); }
 static bool wait(Game& g, double most = 90) { // until the ground is there and the background work is done
-  double t0 = platform::now(); int calm = 0; while (platform::now() - t0 < most) { g.frame(1 / 30.); g.world->pools.drain(.05); if (g.loading >= 1 && !g.world->pools.cpu.waiting() && !g.world->pools.net.waiting()) { if (++calm > 6) return true; } else calm = 0; } return false;
+  double t0 = platform::now(), last = t0; int calm = 0; while (platform::now() - t0 < most) { if (g.loading < 1) std::this_thread::sleep_for(std::chrono::milliseconds(12)); double t = platform::now(), dt = t - last; last = t; g.frame(g.loading < 1 ? dt : 1 / 30.); // loading runs in real time, like on a phone
+    g.world->pools.drain(.05); if (g.loading >= 1 && !g.world->pools.cpu.waiting() && !g.world->pools.net.waiting()) { if (++calm > 6) return true; } else calm = 0; } return false;
 }
 int main(int argc, char** argv) {
   std::string what = argc > 1 ? argv[1] : "title", out = argc > 2 ? argv[2] : "/tmp/shot.png"; int w = argc > 3 ? atoi(argv[3]) : 960, h = argc > 4 ? atoi(argv[4]) : 432, level = argc > 5 ? atoi(argv[5]) : 1;

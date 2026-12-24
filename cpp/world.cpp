@@ -43,9 +43,9 @@ void World::load(TexP& t, const std::string& path, bool srgb, bool gray, int max
   pools.cpu.add(-5, [where, path, srgb, gray, maxW, flags, then, smooth, color] { Image im = loadImage(path, maxW); auto b = std::make_shared<Baked>(); V3 hue; bool one = color && caps.etc && im.w && nearlyGray(im, hue); if (im.w) *b = bake(std::move(im), srgb && !one, gray || one, !smooth && caps.etc); if (one) { b->gray = true; b->hue = hue; } return [where, b, flags, then] { if (!b->w) return; auto x = std::make_shared<Tex>(); upload(*x, *b, flags); *where = x; if (then) then(*b); }; });
 }
 void World::prepare(int i) { // starts loading a world's maps; safe to call often
-  auto& x = visuals[i]; auto& b = BODIES[i]; if (x.asked || !b.map) return;
+  auto& x = visuals[i]; auto& b = BODIES[i]; if (x.asked || !b.map || !*b.map) return;
   x.asked = true; load(x.map, std::string("maps/") + b.map + ".webp", true, false, q.maps, RepeatX, [&x, &b](const Baked& k) { x.loaded = true; x.gray = k.gray; x.tint = {b.tint[0] * k.hue.x, b.tint[1] * k.hue.y, b.tint[2] * k.hue.z}; }, true);
-  if (b.deckMap) load(x.deckMap, std::string("maps/") + b.deckMap + ".webp", true, false, q.maps, RepeatX, [&x](const Baked&) { x.deckTint = grayV(1); });
+  if (b.deckMap && *b.deckMap) load(x.deckMap, std::string("maps/") + b.deckMap + ".webp", true, false, q.maps, RepeatX, [&x](const Baked&) { x.deckTint = grayV(1); });
 }
 void World::open(int i, const Sky&) {
   auto& x = visuals[i]; auto& b = BODIES[i]; if (x.surface) return;
@@ -143,7 +143,7 @@ void World::shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, cons
   float* M = shadow.v["uShadowM"].f; shadow.set("uShadowInfo", on && !shipOnly ? 1 : 0, caps.reversed ? 1 : 0, 1. / q.shadow, 0); if (!on) return;
   shadowFrame++; Q l = facing(-sun, std::abs(sun.y) > .9 ? V3{1, 0, 0} : V3{0, 1, 0}); V3 X = l * V3{1, 0, 0}, Y = l * V3{0, 1, 0}, a = rot * anchor; static const double SIZE[3] = {70, 900, 16000};
   for (int i = 0; i < (shipOnly ? 1 : 3); i++) {
-    if (i == 2 && shadowFrame % 4 != 1 && shadowFrame > 8) { M4 t; V3 d = a - lastAnchor[i]; t.m[12] = d.x; t.m[13] = d.y; t.m[14] = d.z; (base[i] * t).to(M + i * 16); continue; } // redrawn every fourth frame; in between it slides with the camera
+    if (shadowFrame > 8 && ((i == 2 && shadowFrame % 4 != 1) || (i == 1 && q.shadow < 4096 && shadowFrame % 2))) { M4 t; V3 d = a - lastAnchor[i]; t.m[12] = d.x; t.m[13] = d.y; t.m[14] = d.z; (base[i] * t).to(M + i * 16); continue; } // the wide ones are redrawn every second and fourth frame, never both in one; in between they slide with the camera
     int d0 = draws, t0 = tris; double S = SIZE[i], half = S / 2, texel = S / q.shadow, px = i == 0 ? dot(focus, X) : 0, py = i == 0 ? dot(focus, Y) : 0, wx = dot(a, X) + px, wy = dot(a, Y) + py, sx = px - (wx - std::round(wx / texel) * texel), sy = py - (wy - std::round(wy / texel) * texel), depth = std::max(S * 1.5, 9000.), far = depth * 2; // moves in whole texels as seen from the ground
     V3 at = X * sx + Y * sy + sun * depth; M4 V = M4::compose(l.inv() * -at, l.inv()), P; for (double& v : P.m) v = 0; P.m[0] = P.m[5] = 1 / half; P.m[15] = 1; if (caps.reversed) { P.m[10] = 1 / far; P.m[14] = 1; } else { P.m[10] = -2 / far; P.m[14] = -1; }
     Params u; u.set("viewMatrix", V); u.set("projectionMatrix", P); begin(cascade[i].get()); glDepthMask(GL_TRUE); glClearDepthf(caps.reversed ? 0 : 1); glClear(GL_DEPTH_BUFFER_BIT); state(true, true, Solid, 0);

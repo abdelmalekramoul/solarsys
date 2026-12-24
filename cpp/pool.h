@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <sys/resource.h>
 #include <thread>
 #include <vector>
 
@@ -13,7 +14,7 @@ class Pool {
 public:
   using Done = std::function<void()>; using Work = std::function<Done()>;
   // patient: wait for running work when the pool ends. Not patient: a slow download finishes on its own and is thrown away.
-  explicit Pool(int threads, bool patient = true) : k(std::make_shared<Kept>()), patient(patient) { for (int i = 0; i < threads; i++) team.emplace_back([k = k] { run(*k); }); }
+  explicit Pool(int threads, bool patient = true) : k(std::make_shared<Kept>()), patient(patient) { for (int i = 0; i < threads; i++) team.emplace_back([k = k] { setpriority(PRIO_PROCESS, 0, 4); run(*k); }); } // a little less urgent than drawing
   ~Pool() { { std::lock_guard l(k->m); k->quit = true; k->jobs.clear(); } k->cv.notify_all(); for (auto& t : team) if (patient) t.join(); else t.detach(); }
   int add(double priority, Work w) { std::lock_guard l(k->m); k->jobs[++k->last] = {priority, std::move(w)}; k->cv.notify_one(); return k->last; }
   void setPriority(int id, double p) { std::lock_guard l(k->m); if (auto j = k->jobs.find(id); j != k->jobs.end()) j->second.priority = p; }

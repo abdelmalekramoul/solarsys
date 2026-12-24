@@ -86,7 +86,7 @@ void Game::begin(const Start& start, const Mission* m) {
     s.teleport(i, pos, v, facing(f, up), t); s.level[0] = 3; s.level[1] = 5; s.level[2] = 8; if (p.kind == Start::AtSite || (p.kind == Start::InAir && p.hover)) s.mode = Mode::Hover;
   }
   view = View::Chase; zoom = 1; head = {}; orbit.yaw = s.gearDown ? .55 : .25; orbit.pitch = .16; orbit.dist = 46; orbit.frame = s.quat; orbit.idle = 0; if (world) world->gaze.reset(), world->home.reset();
-  loading = 0; loadStart = now; placing.reset(); if (ground) placing = 0; else if (p.kind == Start::AtSpot && p.how == Start::Air) placing = 3000; snap = 6; dim = 0; path.clear(); go(Page::Flight);
+  loading = 0; loadStart = now; loadClock = platform::now(); placing.reset(); if (ground) placing = 0; else if (p.kind == Start::AtSpot && p.how == Start::Air) placing = 3000; snap = 6; dim = 0; path.clear(); go(Page::Flight);
 }
 void Game::arriveAt(const Start& p, double t) { // puts the ship at any place on any world
   Ship& s = ship; int i = p.body; const Body& B = BODIES[i]; bool open = B.open(); sky.update(t); V3 dir = dirFromLatLon(p.lat, p.lon), north = flat(V3{0, 1, 0}, dir); if (north.len2() < 1e-8) north = {1, 0, 0};
@@ -101,7 +101,7 @@ void Game::prepare() { // waits for real ground under the ship, then sets it dow
   Ship& s = ship; bool near = s.around.alt < 60000 && s.body().kind == Kind::Rock, ok = !near; double waited = now - loadStart; Surface* surf = world->surface(s.ref); Ground g; g.size = 1e9;
   if (near && surf && surf->ready()) { V3 p = s.toBody(s.pos); if (surf->groundAt(p, g) >= 0) { built->pad(s.ref, p, g); if (placing) { s.pos = s.around.up * (s.body().radius + g.h + SHIP_REST + *placing); s.vel = s.airVelocity(); } ok = g.size < (s.around.alt < 9000 || (placing && *placing == 0) ? 90 : 3000) || waited > 25; } }
   bool fine = ok && waited > .9; double goal = fine && (world->visuals[s.ref].loaded || waited > 12) ? 1 : .94 * (1 - std::exp(-waited / 4)); loading = std::max(loading, std::min(goal, .94));
-  if ((fine && goal == 1) || waited > 40) { if (placing && *placing == 0) s.park(); s.measure(); placing.reset(); loading = 1; snap = 3; orbit.frame = s.quat; if (world->onlineEarth && s.ref == EARTH && surf && surf->offline) say("Satellite photos are not reachable, so Earth uses the built-in map.", 1); }
+  if ((fine && goal == 1) || waited > 40) { platform::log("ready after %.1f s (%.1f): ground %s, squares of %.0f m, %d results waiting", platform::now() - loadClock, waited, ok ? "yes" : "NOT YET", g.size, (int)world->pools.cpu.waiting()); if (placing && *placing == 0) s.park(); s.measure(); placing.reset(); loading = 1; snap = 3; orbit.frame = s.quat; if (world->onlineEarth && s.ref == EARTH && surf && surf->offline) say("Satellite photos are not reachable, so Earth uses the built-in map.", 1); }
 }
 void Game::backdrop() { // behind the title: the ship high over the Earth, with the Sun low
   Ship& s = ship; double t = secondsFromDate(2026, 10, 22, 9); int i = EARTH; sky.update(t); V3 sun = -sky.pos[i].unit(), side = cross(V3{0, 1, 0}, sun).unit(), up = (sun * .42 + side * .86 + V3{0, .2, 0}).unit(), pos = up * (BODIES[i].radius + 420e3), f = -flat(side, up).unit();
@@ -196,6 +196,7 @@ void Game::lookAhead() { // where the ship goes from here with the engines off
   Orbit o = orbitFrom(s.pos, s.vel, s.body().gm, s.sky.rot[s.ref] * V3{0, 1, 0}); path = s.predict(o.escaping ? std::min(4e6, s.pos.len() / std::max(1., s.vel.len()) * 6) : std::min(o.period, 4e6), 160, pathHits); pathRef = s.ref;
 }
 void Game::pace(double dt) { // keeps the picture smooth: draws fewer pixels when the phone is struggling
+  if (++paced % 600 == 0 || (paced < 600 && paced % 100 == 0)) platform::log("%.1f pictures a second, %d x %d, quality %d, %d draws, %d k triangles, %d jobs waiting", fps, world->litTarget().w, world->litTarget().h, level, gl::draws, gl::tris / 1000, (int)world->pools.cpu.waiting());
   fps = lerp(fps, 1 / std::max(dt, .001), .05); double goal = settings.rate ? settings.rate : 60; slow = dt > 1 / (goal * .63) ? slow + 1 : dt < 1 / (goal * .92) ? slow - .4 : slow * .98; double& k = world->autoScale; if (!settings.adapt) { k = 1; slow = 0; return; }
   if (slow > 45) { k = std::max(.45, k * .88); slow = 0; } if (slow < -260) { k = std::min(1., k * 1.08); slow = 0; }
 }
