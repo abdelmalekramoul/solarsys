@@ -42,7 +42,7 @@ void Glow::draw(World& W, const M4& ship, const V3&, const Q&, const State& o) {
     u.set("uC", o.light ? (o.mode == Mode::Super ? V3{1, .35, .8} : o.mode == Mode::Fast ? V3{.6, .4, 1} : V3{.25, .75, 1}) : V3{.3, .5, 1}); state(false, false, Add, 0); program("flame").use({&u, &W.view}); cone->draw();
   }
   if (o.heat > .01 && o.own) { u.set("modelMatrix", ship); u.set("uFlow", -o.flow); u.set("uHot", std::min(1.6, o.heat)); state(false, false, Add, 0); program("plasma").use({&u, &W.view}); skin->draw(); }
-  if (o.ground && o.lift > .05 && o.height < 32) { double k = (1 - o.height / 32) * std::min(1., o.lift * 1.6), R = 10 + 24 * k; u.set("modelMatrix", M4::compose(o.below + o.up * .5, Q::between({0, 1, 0}, o.up) * Q::axis({1, 0, 0}, -PI / 2), R)); u.set("uDust", o.color.x, o.color.y, o.color.z, k * .85); state(false, false, Mix, 0); program("dust").use({&u, &W.view}); flat->draw(); }
+  if (o.ground && o.lift > .05 && o.height < 32) { double k = (1 - o.height / 32) * std::min(1., o.lift * 1.6), R = 10 + 24 * k; u.set("modelMatrix", M4::compose(o.below + o.up * .5, Q::between({0, 1, 0}, o.up) * Q::axis({1, 0, 0}, -PI / 2), R)); u.set("uDust", o.color.x, o.color.y, o.color.z, k * .85 * o.dust); state(false, false, Mix, 0); program("dust").use({&u, &W.view}); flat->draw(); }
   if (o.blast > 0) { double age = 1 - o.blast; u.set("modelMatrix", M4::compose(o.at, {}, 8 + 75 * std::sqrt(age))); u.set("uAge", age); state(false, false, Add, 1); program("fire").use({&u, &W.view}); ball->draw(); }
   if (o.speed > 4) { // specks of dust show which way you are moving; the box repeats around the camera
     double sp = std::min(o.speed, 4000.); V3 v = o.vel.unit(); shift += v * (-std::min(sp, 700.) * o.dt / 60); shift = {shift.x - std::floor(shift.x), shift.y - std::floor(shift.y), shift.z - std::floor(shift.z)};
@@ -60,6 +60,7 @@ Built::Built() {
   for (auto& s : SITES) if (s.base) { V3 d = dirFromLatLon(s.lat, s.lon), n = flat(V3{0, 1, 0}, d).unit(), e = cross(n, d); bases.push_back({&s, d, Q::basis(e, d, -n)}); } // x east, y up, z south
   look.set("uInside", V3{});
 }
+bool Built::onPad(int body, const V3& p) const { for (auto& b : bases) if (b.site->body == body && b.size < 1e8 && (p.unit() - b.dir).len() * BODIES[body].radius < 24) return true; return false; }
 void Built::pad(int body, const V3& p, Ground& out) const { for (auto& b : bases) if (b.site->body == body && b.size < 1e8 && (p.unit() - b.dir).len() * BODIES[body].radius < 22.5) { out.h = b.h; out.normal = b.dir; } }
 void Built::update(World& W, const Sky& sky, double t, double time) {
   look.set("uGlow", 1, 0, 0, std::fmod(time, 1.6) < .12 ? 1 : 0); stationAt(t, pos, vel); V3 up = pos.unit(), f = vel.unit(); quat = Q::basis(-cross(up, f), up, -f); // keeps its belly to the Earth
