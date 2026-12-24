@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">Spaceship Simulator</string>
-    <string name="old_title">Update needed</string>
-    <string name="old_text">The game needs a newer version of Android System WebView. Update it in the Play Store, then open the game again.</string>
-    <string name="old_open">Open Play Store</string>
-    <string name="old_close">Close</string>
-</resources>
