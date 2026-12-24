@@ -15,7 +15,7 @@ public:
   double scale = 1; bool shade = false; // shade: a dark edge behind text and marks, to stay readable over the view
   Canvas(); ~Canvas(); void start(), stop();
   void begin(const gl::Target* to, int w, int h, double scale); void end(); // sizes in pixels; everything else in points
-  void box(const Rect& r, Color c, double round = 0, double stroke = 0); void disc(double x, double y, double r, Color c, double stroke = 0); void line(double x0, double y0, double x1, double y1, double w, Color c); void tri(double x0, double y0, double x1, double y1, double x2, double y2, Color c); void hole(double x, double y, double r, Color c); // hole: covers everything but a circle
+  void box(const Rect& r, Color c, double round = 0, double stroke = 0); void disc(double x, double y, double r, Color c, double stroke = 0); void line(double x0, double y0, double x1, double y1, double w, Color c); void tri(double x0, double y0, double x1, double y1, double x2, double y2, Color c); void blend(const Rect& r, Color left, Color right); void hole(double x, double y, double r, Color c); // hole: covers everything but a circle
   void image(const Rect& r, const gl::TexP& t, double u0, double v0, double u1, double v1, Color c = {});
   double text(std::string_view s, double x, double y, double size, Color c, Align a = Left, Font f = Plain); // y: the line the letters stand on. Gives back the width
   double width(std::string_view s, double size, Font f = Plain); double para(std::string_view s, double x, double y, double w, double size, Color c, Font f = Plain, bool dry = false); // wraps words; y: top. Gives back the height

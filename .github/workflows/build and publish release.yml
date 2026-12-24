@@ -1,0 +1,110 @@
+name: build and publish release
+
+# Every push to this branch builds the Android app and opens it on a virtual phone.
+# A new number in the file VERSION also publishes a release with the app. A number with a dash (3.1.0-test) is never published.
+on:
+  workflow_dispatch:
+  push:
+    branches: [native-solarsys-android]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.app.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Get the tools for C++ on Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - name: Build the Android app
+        id: app
+        run: |
+          VERSION=$(cat VERSION)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          (cd android && ./gradlew --no-daemon assembleRelease lintVitalRelease)
+          cp android/app/build/outputs/apk/release/app-release.apk "solarsys-native-$VERSION.apk"
+          ls -l solarsys-native-*.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: solarsys-native-*.apk
+          compression-level: 0
+
+  try:
+    name: open it on a virtual phone
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+
+      - name: Allow the virtual phone to use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash android/try.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+
+  release:
+    needs: build
+    if: ${{ !contains(needs.build.outputs.version, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+
+      - name: Publish the app if its version is new
+        run: |
+          # stops with an error if GitHub cannot be asked, so nothing is guessed
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
+          if grep -qxF "native-v$VERSION" <<< "$TAGS"; then
+            echo "Version $VERSION is already released. Nothing to publish." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh release create "native-v$VERSION" "solarsys-native-$VERSION.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --latest=false \
+            --title "Spaceship Simulator, native Android $VERSION" \
+            --notes "The fully native Android game. On your phone, download solarsys-native-$VERSION.apk and open it. Android asks once if your browser may install apps: allow it, then press Install. It installs next to the older app and does not replace it."

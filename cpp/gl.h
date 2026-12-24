@@ -57,6 +57,7 @@ private:
 };
 Prog& program(const std::string& name, const std::string& defines = "");  // assets/shaders/<name>.vert and .frag; made when first needed
 void forgetPrograms();
+const TexP& plainPixel(int value, bool srgb = false); // a gray dot that stands in for a picture; shared
 
 struct Attr { const char* name; int n; GLenum type; bool norm; int offset; };
 class Mesh {

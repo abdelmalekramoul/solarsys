@@ -2,9 +2,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "../game.h"
+#include "../ui.h"
 #include "device.h"
 
+static void tap(Ui& u, double x, double y) { u.touch(1, Ui::Down, x, y); u.touch(1, Ui::Up, x, y); }
 static void run(Game& g, double seconds, double dt = 1 / 30.) { for (double t = 0; t < seconds; t += dt) g.frame(dt); }
 static bool wait(Game& g, double most = 90) { // until the ground is there and the background work is done
   double t0 = platform::now(); int calm = 0; while (platform::now() - t0 < most) { g.frame(1 / 30.); g.world->pools.drain(.05); if (g.loading >= 1 && !g.world->pools.cpu.waiting() && !g.world->pools.net.waiting()) { if (++calm > 6) return true; } else calm = 0; } return false;
@@ -12,13 +13,15 @@ static bool wait(Game& g, double most = 90) { // until the ground is there and t
 int main(int argc, char** argv) {
   std::string what = argc > 1 ? argv[1] : "title", out = argc > 2 ? argv[2] : "/tmp/shot.png"; int w = argc > 3 ? atoi(argv[3]) : 960, h = argc > 4 ? atoi(argv[4]) : 432, level = argc > 5 ? atoi(argv[5]) : 1;
   if (!openDevice(w, h)) { std::puts("no graphics"); return 1; } gl::window = deviceWindow(); if (!gl::init()) { std::puts(gl::error.c_str()); return 1; } if (getenv("LOGZ")) gl::caps.reversed = false;
-  Game g; g.settings.quality = level; g.settings.adapt = false; g.settings.volume = 0; g.width = w; g.height = h; g.startGraphics(); double yaw = argc > 6 ? atof(argv[6]) : 0, pitch = argc > 7 ? atof(argv[7]) : 0;
+  Game g; g.settings.quality = level; g.settings.adapt = false; g.settings.volume = 0; g.width = w; g.height = h; g.startGraphics(); Ui ui(g); ui.start(); double yaw = argc > 6 ? atof(argv[6]) : 0, pitch = argc > 7 ? atof(argv[7]) : 0;
   auto site = [&](const char* id, double sun, double head = 90) { Start s; s.kind = Start::AtSite; s.site = id; s.sun = sun; s.heading = head; g.begin(s, nullptr); };
   auto orbit = [&](const char* id, double alt, double sun, double lat = 12, double lon = 0) { Start s; s.kind = Start::InOrbit; s.body = bodyIndex(id); s.alt = alt; s.lat = lat; s.lon = lon; s.heading = 80; s.sun = sun; g.begin(s, nullptr); };
   std::string a = what, b; if (auto i = what.find(':'); i != std::string::npos) { a = what.substr(0, i); b = what.substr(i + 1); }
   if (a == "site") site(b.c_str(), argc > 8 ? atof(argv[8]) : 25); else if (a == "orbit") { const Body& B = BODIES[bodyIndex(b)]; orbit(b.c_str(), B.kind == Kind::Star ? B.radius * 6 : B.kind == Kind::Gas ? B.radius * .9 : std::max(8000., B.radius * .07), argc > 8 ? atof(argv[8]) : 40); } else if (a == "station") { Start s; s.kind = Start::AtStation; s.away = 160; g.begin(s, nullptr); }
   else if (a == "mission") { for (auto& m : MISSIONS) if (m.id == b) g.begin(m.start, &m); }
   bool ok = wait(g); if (getenv("VIEW")) { int n = atoi(getenv("VIEW")); while (n--) g.act(Act::View); } g.look.x = yaw; g.look.y = pitch; if (getenv("ZOOM")) g.look.zoom = atof(getenv("ZOOM")); if (const char* s = getenv("SKIP")) run(g, atof(s)); wait(g, 30); for (int i = 0; i < 40; i++) g.frame(1 / 30.);
-  double t0 = platform::now(); for (int i = 0; i < 3; i++) { g.frame(1 / 30.); g.world->show(1); glFinish(); } savePicture(out); GLenum e = glGetError(); double la, lo; g.below(la, lo);
+  double t0 = platform::now(); double dens = getenv("DENS") ? atof(getenv("DENS")) : 1.3; auto both = [&] { ui.input(); g.frame(1 / 30.); g.world->show(1); ui.draw(w, h, dens); };
+  both(); if (const char* t = getenv("TAPS")) { std::string s = t; size_t i = 0; while (i < s.size()) { double x, y; int n; if (std::sscanf(s.c_str() + i, "%lf,%lf%n", &x, &y, &n) != 2) break; i += n + 1; if (x < 0) { for (int k = 0; k < -x; k++) { both(); g.world->pools.drain(.05); } continue; } tap(ui, x * w, y * h); both(); both(); } wait(g, 30); } t0 = platform::now();
+  for (int i = 0; i < 3; i++) { both(); glFinish(); } savePicture(out); GLenum e = glGetError(); double la, lo; g.below(la, lo);
   std::printf("%s: ready %d, %.0f ms a frame, %d draws, %d k triangles, alt %.0f agl %.1f at %.2f %.2f, gl error %x %s\n", what.c_str(), ok, (platform::now() - t0) / 3 * 1000, gl::draws, gl::tris / 1000, g.ship.around.alt, g.ship.around.agl, la, lo, e, gl::error.c_str()); return 0;
 }

@@ -120,7 +120,7 @@ void World::light(int i, Params& s, const Sky& sky) const {
   s.set("uShine", shine); s.set("uShineE", power); s.set("uOwnAir", airBody == i ? 1. : 0.); s.set("uRadius", b.radius); s.set("uSlopeRange", x.lo, x.hi); s.set("uTint", x.tint); s.set("uVeil", b.deckHeight > 0 ? .94 : 0.); s.set("tMap", x.map); s.set("tSlopes", x.slopes); s.set("tSoil", soil); s.set("tNight", night); s.set("tClouds", clouds); s.set("uCloudTurn", 0.);
 }
 void World::choosePatches(int i, Params& s) const { // the two best photographs for the ground under the camera
-  auto& x = visuals[i]; double on[2] = {0, 0}; static TexP gray = pixel(128, 128, 128); for (auto* k : {"tPatch0", "tPatch1"}) s.set(k, gray); for (auto* k : {"uPatch0", "uPatch1"}) s.set(k, 0, 0, 1, 1);
+  auto& x = visuals[i]; double on[2] = {0, 0}; for (auto* k : {"tPatch0", "tPatch1"}) s.set(k, plainPixel(128)); for (auto* k : {"uPatch0", "uPatch1"}) s.set(k, 0, 0, 1, 1);
   if (x.surface) {
     double lat, lon; latLonFromDir(x.surface->eye.unit(), lat, lon); struct Hit { double k; const Visual::Patch* p; }; std::vector<Hit> h;
     for (auto& p : x.patches) if (p.tex) { const double* r = p.info->rect; double k = std::max(std::abs(lon - (r[0] + r[2]) / 2) / (r[2] - r[0]), std::abs(lat - (r[1] + r[3]) / 2) / (r[3] - r[1])); if (k < 8) h.push_back({k * p.info->size, &p}); }
@@ -202,7 +202,7 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
     std::sort(grounds.begin(), grounds.end(), [&](auto& a, auto& b) { return visuals[a.i].dist < visuals[b.i].dist; });
     for (auto& g : grounds) {
       auto& x = visuals[g.i]; auto& b = BODIES[g.i]; Params s; light(g.i, s, sky); choosePatches(g.i, s); state(true, true, Solid, 1);
-      if (g.deck) { double R = b.radius + b.deckHeight; s.set("uRadius", R); s.set("uTint", x.deckTint); s.set("tMap", x.deckMap); static TexP fl = pixel(128, 128, 128); s.set("tSlopes", fl); s.set("uVeil", 0.); s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], R)); program("ground", soft).use({&s, &air, &shadow, &view, &solid}); globe->draw(); continue; }
+      if (g.deck) { double R = b.radius + b.deckHeight; s.set("uRadius", R); s.set("uTint", x.deckTint); s.set("tMap", x.deckMap); s.set("tSlopes", plainPixel(128)); s.set("uVeil", 0.); s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], R)); program("ground", soft).use({&s, &air, &shadow, &view, &solid}); globe->draw(); continue; }
       if (g.s) { auto& p = program("ground", defines(g.i, true)); p.use({&s, &air, &shadow, &view, &solid}); g.s->draw(p, sky.rot[g.i], eye); } else { s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], b.radius)); program("ground", defines(g.i, false)).use({&s, &air, &shadow, &view, &solid}); globe->draw(); }
     }
     for (int i : gas) { float f[16]; blockers(i, f); giants.draw(i, visuals[i].rel, sky.rot[i], time, visuals[i].sun, visuals[i].energy, BODIES[0].radius / sky.pos[i].len(), f, visuals[i].map, view); }

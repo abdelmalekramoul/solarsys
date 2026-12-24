@@ -1,6 +1,7 @@
 #include "gl.h"
 #include <EGL/egl.h>
 #include <cstring>
+#include <map>
 #include "../third_party/etcpak/ProcessRGB.hpp"
 
 #ifndef GL_LOWER_LEFT_EXT
@@ -122,7 +123,9 @@ static std::unordered_map<std::string, std::unique_ptr<Prog>>& all() { static st
 Prog& program(const std::string& name, const std::string& defines) {
   auto& p = all()[name + "|" + defines]; if (!p) { std::string v = name, f = name; if (size_t i = name.find('+'); i != std::string::npos) { v = name.substr(0, i); f = name.substr(i + 1); } p = std::make_unique<Prog>(v, f, defines); } return *p;
 }
-void forgetPrograms() { all().clear(); }
+static std::map<int, TexP>& dots() { static std::map<int, TexP> m; return m; }
+const TexP& plainPixel(int v, bool srgb) { auto& t = dots()[v * 2 + srgb]; if (!t) t = pixel(v, v, v, 255, srgb); return t; }
+void forgetPrograms() { all().clear(); dots().clear(); }
 
 // ---- meshes ---------------------------------------------------------------------------------------------------
 

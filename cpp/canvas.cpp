@@ -1,11 +1,6 @@
 #include "canvas.h"
 #include <cstddef>
-#define STB_TRUETYPE_IMPLEMENTATION
-#define STBTT_STATIC
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wunused-function"
 #include "../third_party/stb/stb_truetype.h"
-#pragma GCC diagnostic pop
 
 struct Canvas::Face { std::vector<uint8_t> file; stbtt_fontinfo info; };
 static constexpr int ATLAS = 1024;
@@ -48,6 +43,7 @@ void Canvas::line(double x0, double y0, double x1, double y1, double w, Color c)
   float X = l / 2 + hw, cx = (ax + bx) / 2, cy = (ay + by) / 2, s[4] = {X, hw, hw, 0}, A = X + 1, B = hw + 1; const float u[4][2] = {{-A, -B}, {A, -B}, {A, B}, {-A, B}}; float p[4][2]; for (int i = 0; i < 4; i++) { p[i][0] = cx + u[i][0] * dx - u[i][1] * dy; p[i][1] = cy + u[i][0] * dy + u[i][1] * dx; } quad(p, u, 2, c, s);
 }
 void Canvas::tri(double x0, double y0, double x1, double y1, double x2, double y2, Color c) { float k = scale; for (auto [x, y] : {std::pair{x0, y0}, {x1, y1}, {x2, y2}}) v.push_back({float(x) * k, float(y) * k, 0, 0, 0, c, {}}); join(0, 3); }
+void Canvas::blend(const Rect& r, Color a, Color b) { float k = scale, x0 = r.x * k, x1 = r.r() * k, y0 = r.y * k, y1 = r.b() * k; const Vert q[4] = {{x0, y0, 0, 0, 0, a, {}}, {x1, y0, 0, 0, 0, b, {}}, {x1, y1, 0, 0, 0, b, {}}, {x0, y1, 0, 0, 0, a, {}}}; for (int i : {0, 1, 2, 0, 2, 3}) v.push_back(q[i]); join(0, 6); }
 void Canvas::hole(double x, double y, double r, Color c) { float X = x * scale, Y = y * scale, s[4] = {float(r * scale), 0, 0, 0}; const float p[4][2] = {{0, 0}, {(float)W, 0}, {(float)W, (float)H}, {0, (float)H}}; float u[4][2]; for (int i = 0; i < 4; i++) { u[i][0] = p[i][0] - X; u[i][1] = p[i][1] - Y; } quad(p, u, 4, c, s); }
 void Canvas::image(const Rect& r, const gl::TexP& t, double u0, double v0, double u1, double v1, Color c) { if (!t) return; float a = r.x * scale, b = r.y * scale, e = r.r() * scale, f = r.b() * scale, s[4] = {}; const float p[4][2] = {{a, b}, {e, b}, {e, f}, {a, f}}, u[4][2] = {{(float)u0, (float)v0}, {(float)u1, (float)v0}, {(float)u1, (float)v1}, {(float)u0, (float)v1}}; quad(p, u, 3, c, s, t->id); }
 double Canvas::width(std::string_view s, double size, Font f) { int px = std::max(6, (int)std::lround(size * scale)); double w = 0; for (size_t i = 0; i < s.size();) w += glyph(nextLetter(s, i), px, f).step; return w / scale; }

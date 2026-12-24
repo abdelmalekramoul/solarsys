@@ -75,7 +75,7 @@ LOG_DEPTH_FRAG
   col += amb / PI_ * diff * (1. - Fe) + mir / PI_ * Fe;
   int l = int(vSurf.w + .5); float gl = l == 0 ? uGlow.x : l == 1 ? uGlow.y : l == 2 ? uGlow.z : uGlow.w;
   #ifdef SCREENS
-    col += texture(tScreen, vUv).rgb * uGlow.x * .9;
+    col += pow(texture(tScreen, vUv).rgb, vec3(2.2)) * uGlow.x * .9;
   #else
     col += vTint * vSurf.z * gl;
   #endif

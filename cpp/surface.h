@@ -5,7 +5,7 @@
 #include "ship.h"
 #include "terrain.h"
 
-struct Pools { Pool cpu, net; Pools(int threads) : cpu(threads), net(6) {} void drain(double s) { cpu.drain(s * .7, platform::now); net.drain(s * .3, platform::now); } };
+struct Pools { Pool cpu, net; Pools(int threads) : cpu(threads), net(6, false) {} void drain(double s) { cpu.drain(s * .7, platform::now); net.drain(s * .3, platform::now); } };
 struct Eye { // the camera, which is always at the middle of everything
   Q quat; double fov = 60, tanX = 1, tanY = 1; int w = 1, h = 1; static constexpr double NEAR = .08, FAR = 4e13;
   bool sees(const V3& p, double r) const { // a ball at p
@@ -35,7 +35,7 @@ public:
   std::function<void(gl::TexP, double, double)> onSlopes; bool shaped() const { return !!shape; }
 private:
   Pools& pools; std::shared_ptr<WorldShape> shape; std::vector<std::unique_ptr<Node>> roots; int frame = 0, count = 0, shapeJob = 0; double horizon = 0, low = 0; double soil; V3 gazeDir;
-  static gl::MeshP& indices(); std::unique_ptr<Node> node(TileKey k, Node* parent);
+  std::unique_ptr<Node> node(TileKey k, Node* parent);
   double distance(const Node& n) const, want(const Node& n) const, splitAt(int level) const { return level == 0 ? 1e30 : detail * tileSize(body.radius, level - 1) * 1.05; }
   void request(Node& n, double dist, double now), receive(Node& n, std::shared_ptr<TileData> d), visit(Node& n, const V3& rel, const Q& rot, double now), put(Node& n, const V3& rel, const Q& rot, double now, double dist);
   void askPaint(Node& n, double now, double p), painting(Node& n, double now, double dist), release(Node& n), prune(Node& n, int keep); Pool& pool(const Node& n) { return n.net ? pools.net : pools.cpu; }

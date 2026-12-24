@@ -58,7 +58,7 @@ void Surface::receive(Node& n, std::shared_ptr<TileData> d) {
   float so[12]; int L = (int)std::lround(soil);
   for (int i = 0; i < 4; i++) { int k = i * 3, up = L - k - n.k.level; float* o = so + i * 3; if (up >= 0) { o[0] = std::ldexp(1.f, up); o[1] = o[2] = 0; } else { int m = 1 << -up; o[0] = 1.f / m; o[1] = (n.k.x % m) / (float)m; o[2] = (n.k.y % m) / (float)m; } } // soil squares keep one size on the ground whatever the tile level
   double unit = tileSize(body.radius, L); V3 c = n.center.unit(); auto& P = n.own;
-  P.set("uTile", n.center); P.set("tShade", n.shade); static TexP gray = pixel(128, 128, 128, 255, true); P.set("tPaint", gray); P.set("uPaint", 0.); P.set("uPaintAt", V3{0, 0, 1}); P.set("uOwnShade", n.k.level >= 4 || !body.height ? 1. : 0.);
+  P.set("uTile", n.center); P.set("tShade", n.shade); P.set("tPaint", plainPixel(128, true)); P.set("uPaint", 0.); P.set("uPaintAt", V3{0, 0, 1}); P.set("uOwnShade", n.k.level >= 4 || !body.height ? 1. : 0.);
   P.set("uSoil", so, 12); P.set("uSoilSize", unit, unit * 8, unit * 64, unit * 512); P.set("uTu", flat(FACES[n.k.face][1], c).unit()); P.set("uTv", flat(FACES[n.k.face][2], c).unit()); count++;
 }
 void Surface::visit(Node& n, const V3& rel, const Q& rot, double now) {
