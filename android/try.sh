@@ -5,7 +5,8 @@ mkdir -p pictures
 adb() { timeout 60 "$(type -P adb)" "$@"; }
 adb shell settings put secure immersive_mode_confirmations confirmed
 # a virtual phone draws slowly: give it fewer pixels, with everything at the same size
-adb shell wm size 540x1200; adb shell wm density 210
+adb shell wm size 360x800; adb shell wm density 140
+adb shell settings put global hide_error_dialogs 1 # other apps on it may be too slow to answer
 adb install -r solarsys-native-*.apk || exit 1
 "$(type -P adb)" logcat -v time > pictures/all.txt & LOG=$!
 adb shell am start -W -n "$APP/.MainActivity"

@@ -179,7 +179,7 @@ Commands Game::commands() const { Commands c = hands; if (settings.invertPitch) 
 // ---- every frame -----------------------------------------------------------------------------------------------------------------------
 
 void Game::frame(double raw) {
-  double dt = clamp(raw, .001, .1); now += dt; if (raw < .5) pace(raw); Ship& s = ship; bool live = page == Page::Flight && loading >= 1, behind = page == Page::Title || !flying; Commands cmd = commands(); double r = rate();
+  double dt = clamp(raw, .001, .1); now += dt; if (raw < 3) pace(raw); Ship& s = ship; bool live = page == Page::Flight && loading >= 1, behind = page == Page::Title || !flying; Commands cmd = commands(); double r = rate();
   if (live || behind) world->storm += dt * (behind ? 1 : clamp(r, -20, 20));
   if (live && frozen) elapsed += dt; else if (live) {
     bool touched = std::abs(cmd.pitch) + std::abs(cmd.yaw) + std::abs(cmd.roll) + std::abs(cmd.lift) + std::abs(cmd.side) + std::abs(cmd.throttle) > .15 || cmd.boost; if (cmd.brake) { if (pilot.on()) pilotOff(); s.throttle = 0; } if (pilot.on() && touched) pilotOff();
@@ -189,14 +189,14 @@ void Game::frame(double raw) {
     if (s.t + dt * r * 2 > LAST || s.t + dt * r * 2 < FIRST) { warp = 0; say("The planets are only worked out for the years 1900 to 2100.", 1); }
     s.step(dt, rate(), cmd); orbit.frame = (s.carried * orbit.frame).unit(); findMate(); hear(); elapsed += dt; follow(dt); if (now - pathAt > .5) lookAhead();
   } else if (behind) { s.step(dt, 6, cmd); orbit.yaw += dt * .012; }
-  camera(dt, live); draw(dt, live, cmd); if (loading < 1) prepare(); dim = std::min(1., dim + (loading >= 1 ? dt * 1.4 : 0)); world->pools.drain(loading < 1 ? .012 : .003);
+  camera(dt, live); draw(dt, live, cmd); if (loading < 1) prepare(); dim = std::min(1., dim + (loading >= 1 ? dt * 1.4 : 0)); world->pools.drain(loading < 1 ? .05 : clamp(raw * .1, .003, .03)); // a slow phone takes in more ground in each picture
 }
 void Game::lookAhead() { // where the ship goes from here with the engines off
   pathAt = now; Ship& s = ship; bool show = settings.trajectory && !s.landed && !s.light() && !s.keep && s.crashed.empty() && !s.around.depth && s.mode == Mode::Main && s.around.alt > 3000; path.clear(); if (!show) return;
   Orbit o = orbitFrom(s.pos, s.vel, s.body().gm, s.sky.rot[s.ref] * V3{0, 1, 0}); path = s.predict(o.escaping ? std::min(4e6, s.pos.len() / std::max(1., s.vel.len()) * 6) : std::min(o.period, 4e6), 160, pathHits); pathRef = s.ref;
 }
 void Game::pace(double dt) { // keeps the picture smooth: draws fewer pixels when the phone is struggling
-  if (++paced % 600 == 0 || (paced < 600 && paced % 100 == 0)) platform::log("%.1f pictures a second, %d x %d, quality %d, %d draws, %d k triangles, %d jobs waiting", fps, world->litTarget().w, world->litTarget().h, level, gl::draws, gl::tris / 1000, (int)world->pools.cpu.waiting());
+  paced++; if (double t = platform::now(); t - pacedAt > 15) { platform::log("%.1f pictures a second, %d x %d, quality %d, %d draws, %d k triangles, %d jobs waiting", paced / (t - pacedAt), world->litTarget().w, world->litTarget().h, level, gl::draws, gl::tris / 1000, (int)world->pools.cpu.waiting()); paced = 0; pacedAt = t; }
   fps = lerp(fps, 1 / std::max(dt, .001), .05); double goal = settings.rate ? settings.rate : 60; slow = dt > 1 / (goal * .63) ? slow + 1 : dt < 1 / (goal * .92) ? slow - .4 : slow * .98; double& k = world->autoScale; if (!settings.adapt) { k = 1; slow = 0; return; }
   if (slow > 45) { k = std::max(.45, k * .88); slow = 0; } if (slow < -260) { k = std::min(1., k * 1.08); slow = 0; }
 }

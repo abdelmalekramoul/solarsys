@@ -52,7 +52,7 @@ public:
   std::vector<Target> nearby(); double reach(const Target& t), bearing(const Target& t, V3& out), closing() const, dockGap() const, rate() const; void below(double& lat, double& lon) const; void underSun(int body, double& lat, double& lon) const; bool started() const { return !!flying; } double lightDelay() const; // seconds for a radio call to reach Earth
   int bestQuality() const; // what "automatic" means on this chip
 private:
-  std::optional<Start> flying; Sky sky; double dim = 0, slow = 0, blast = 0, lostAt = 0, loadStart = 0, loadClock = 0, warned = 0, zoom = 1, pathAt = -9; int snap = 5, paced = 0; std::optional<double> placing; Mode lastLight = Mode::Cruise;
+  std::optional<Start> flying; Sky sky; double dim = 0, slow = 0, blast = 0, lostAt = 0, loadStart = 0, loadClock = 0, pacedAt = 0, warned = 0, zoom = 1, pathAt = -9; int snap = 5, paced = 0; std::optional<double> placing; Mode lastLight = Mode::Cruise;
   struct { double yaw = .3, pitch = .16, dist = 46; Q frame; double idle = 0, shake = 0; } orbit; struct { double yaw = 0, pitch = 0; } head;
   double whenSun(int body, const V3& dir, double up, double t); void arriveAt(const Start& p, double t), prepare(), backdrop(), pilotOff(), pace(double dt), findMate(), hear(), follow(double dt), camera(double dt, bool live), draw(double dt, bool live, const Commands& c), lookAhead(); int topWarp(const Commands& c); bool stepDone(const std::string& id, int n); V3 toStation() const; Commands commands() const;
 };
