@@ -7,6 +7,14 @@ import { App } from './ui/App.tsx';
 
 const ui = document.getElementById('ui')!;
 document.documentElement.classList.toggle('touch', TOUCH);
+if (TOUCH) {
+  // a slow press is a long press to the phone, which then sends no click: send it when the finger leaves the button
+  let held: Element | null = null;
+  const button = (e: Event) => (e.target as Element).closest?.('button, label') ?? null;
+  document.addEventListener('contextmenu', e => { e.preventDefault(); held = button(e); });
+  document.addEventListener('pointerup', e => { if (held && held === button(e)) (held as HTMLElement).click(); held = null; });
+  document.addEventListener('pointercancel', () => { held = null; });
+}
 const stop = (title: string, text: string) => render(<div class="title pause"><header><h1>{title}</h1><p>{text}</p></header><nav><button class="main" onClick={() => location.reload()}>Start again</button></nav></div>, ui);
 
 try {
