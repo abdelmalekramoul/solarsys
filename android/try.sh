@@ -23,9 +23,9 @@ adb shell dumpsys meminfo "$APP" | grep -E "TOTAL|Graphics|Native Heap" | head -
 adb shell dumpsys webviewupdate | grep -m1 "Current WebView package"
 RUNNING=$(adb shell pidof "$APP")
 kill $LOG
-grep -E "Spaceship|chromium|cr_|AndroidRuntime|libEGL|DEBUG|lowmemorykiller|am_kill|am_proc_died" pictures/all.txt | grep -v "GoogleQuickSearch" | tail -60 | cut -c1-300
+grep -aE "Spaceship|chromium|cr_|AndroidRuntime|libEGL|DEBUG|lowmemorykiller|am_kill|am_proc_died" pictures/all.txt | grep -v "GoogleQuickSearch" | tail -60 | cut -c1-300
 # small copies of the pictures, so that they can be read from the log too
 command -v convert > /dev/null || sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
 for p in pictures/*.png; do [ -s "$p" ] && { echo "::group::$p"; convert "$p" -resize 900x -quality 70 jpg:- | base64 -w 0; echo; echo "::endgroup::"; }; done
 [ -n "$RUNNING" ] || { echo "The app is not running any more"; exit 1; }
-! grep -E "Spaceship.*(The page was stopped|Uncaught)" pictures/all.txt
+! grep -aE "Spaceship.*(The page was stopped|Uncaught)" pictures/all.txt
