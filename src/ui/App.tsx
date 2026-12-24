@@ -32,7 +32,7 @@ export function App({ g }: { g: Game }) {
 function Title({ g }: { g: Game }) {
   const done = loadDone(), next = MISSIONS.find(m => !done[m.id]) ?? MISSIONS[0], first = !done.first;
   return <div class="title">
-    <header><h1>Spaceship Simulator</h1><p>The real Solar System, at its real size.</p></header>
+    <header><h1>Spaceship Simulator</h1><p>The real Solar System, at its real size.</p>{g.notice && <p class="notice">{g.notice}</p>}</header>
     <nav>
       <button class="main" onClick={() => { g.sound.start(); g.begin(next.start, next); }}>{first ? 'Start flying' : `Next mission: ${next.title}`}</button>
       <button onClick={() => g.go('missions')}>Missions</button><button onClick={() => g.go('free')}>Free flight</button><button onClick={() => g.go('controls')}>Controls</button><button onClick={() => g.go('settings')}>Settings</button><button onClick={() => g.go('credits')}>Credits</button>
@@ -93,6 +93,9 @@ function SettingsScreen({ g }: { g: Game }) {
   const Check = ({ k, children, note, again }: { k: keyof Settings; children: ComponentChildren; note?: string; again?: boolean }) => <label class="check"><input type="checkbox" checked={S[k] as boolean} onChange={e => set(k, e.currentTarget.checked as never, again)} /><span>{children}{note && <small>{note}</small>}</span></label>;
   return <Sheet g={g} title="Settings">
     <label class="field">Picture quality<select value={S.quality} onChange={e => set('quality', e.currentTarget.value as Settings['quality'], true)}><option value="auto">Automatic</option><option value="low">{TOUCH ? 'Low, saves battery' : 'Low, for old computers'}</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">{TOUCH ? 'Ultra, for the fastest phones' : 'Ultra, for strong graphics cards'}</option></select></label>
+    <label class="field">Sharpness: {Math.round(S.sharp * 100)}%<input type="range" min="0.5" max="2" step="0.05" value={S.sharp} onInput={e => set('sharp', +e.currentTarget.value)} /></label>
+    <Check k="adapt" note="Draws fewer pixels by itself when the picture gets slow. Turn it off to always keep the sharpness you chose.">Keep the picture smooth</Check>
+    <Check k="showFps">Show pictures per second</Check>
     <label class="field">Sound volume<input type="range" min="0" max="1" step="0.05" value={S.volume} onInput={e => set('volume', +e.currentTarget.value)} /></label>
     <label class="field">Field of view: {S.fov}°<input type="range" min="40" max="85" step="1" value={S.fov} onInput={e => set('fov', +e.currentTarget.value)} /></label>
     <Check k="music">Music</Check>

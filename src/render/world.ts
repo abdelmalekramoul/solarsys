@@ -24,12 +24,12 @@ export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
   high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192, storms: 1 },
   ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192, storms: 1.3 },
 };
-/** The same four choices for phones, which have slower graphics and share their memory with it. */
+/** The same choices for phones, which have slower graphics and share their memory with it. Ultra holds nothing back. */
 export const PHONE_QUALITY: typeof QUALITY = {
   low: { scale: 0.62, samples: 2, detail: 1.4, shadow: 1024, steps: 7, maps: 2048, storms: 0.35 },
   medium: { scale: 0.8, samples: 2, detail: 1.8, shadow: 1024, steps: 9, maps: 2048, storms: 0.5 },
-  high: { scale: 1, samples: 2, detail: 2.3, shadow: 1536, steps: 11, maps: 4096, storms: 0.75 },
-  ultra: { scale: 1.2, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 4096, storms: 1 },
+  high: { scale: 1, samples: 4, detail: 2.4, shadow: 2048, steps: 12, maps: 4096, storms: 0.8 },
+  ultra: QUALITY.ultra,
 };
 
 /** Survey patches that come with their own photograph. */
@@ -103,6 +103,8 @@ export class WorldView {
   quality: Quality;
   /** Extra shrink applied when the computer cannot keep up. */
   autoScale = 1;
+  /** Chosen by the player: more or fewer pixels than the picture quality asks for. */
+  sharp = 1;
   onlineEarth = true;
   /** Gets the ground ready without drawing, so that loading is not held up by the graphics card. */
   blind = false;
@@ -235,7 +237,7 @@ export class WorldView {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const r = this.renderer;
     r.setPixelRatio(1);
-    const k = this.quality.scale * this.autoScale * (dpr > 1 ? Math.sqrt(dpr) : 1);
+    const k = Math.min(this.quality.scale * this.sharp * this.autoScale * (dpr > 1 ? Math.sqrt(dpr) : 1), Math.max(2, window.devicePixelRatio || 1));
     const W = Math.max(64, Math.round(width * k)), H = Math.max(64, Math.round(height * k));
     if (r.domElement.width !== W || r.domElement.height !== H) r.setSize(W, H, false);
     this.camera.aspect = width / height;

@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { TOUCH } from './core/device.ts';
 import { Game } from './game/game.ts';
+import { stepDown } from './game/settings.ts';
 import { MISSIONS } from './game/missions.ts';
 import { App } from './ui/App.tsx';
 
@@ -9,7 +10,12 @@ document.documentElement.classList.toggle('touch', TOUCH);
 const stop = (title: string, text: string) => render(<div class="title pause"><header><h1>{title}</h1><p>{text}</p></header><nav><button class="main" onClick={() => location.reload()}>Start again</button></nav></div>, ui);
 
 try {
+  // the Android app adds this mark when the phone had to stop the game
+  const tired = location.hash === '#tired';
+  if (tired) history.replaceState(null, '', location.pathname);
+  const notice = tired ? stepDown() : '';
   const g = new Game(document.getElementById('view') as HTMLCanvasElement, document.getElementById('marks') as HTMLCanvasElement);
+  g.notice = notice;
   let hidden = false;
   render(<App g={g} />, ui);
   const loop = (t: number) => { requestAnimationFrame(loop); if (!hidden) g.frame(t); };

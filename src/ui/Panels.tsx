@@ -28,6 +28,7 @@ export function Clock({ g }: { g: Game }) {
       <button onClick={() => g.act('warpUp')} title="Faster" aria-label="Faster time">+</button>
     </div>
     <button class="date" onClick={() => { g.panel = g.panel === 'time' ? null : 'time'; g.refresh(); }} title="Choose a date">{formatDate(g.ship.t)}</button>
+    {g.settings.showFps && <small class="fps">{Math.round(g.fps)} per second, {g.world.renderer.domElement.width} × {g.world.renderer.domElement.height}</small>}
   </div>;
 }
 

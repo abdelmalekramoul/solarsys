@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
 import android.net.Uri;
@@ -43,7 +44,11 @@ public class MainActivity extends Activity {
     private static final int OLDEST_WEBVIEW = 94;
     private static final long CACHE_BYTES = 200L * 1024 * 1024;
 
+    /** Kept on the phone while the game is on the screen. Still there at the next start: the game did not end well. */
+    private static final String BUSY = "busy";
+
     private WebView web;
+    private static boolean stopped;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -87,7 +92,10 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        web.loadUrl("https://" + HOST + "/index.html");
+        // the mark tells the game to use less memory than last time
+        boolean tired = stopped || start().getBoolean(BUSY, false);
+        stopped = false;
+        web.loadUrl("https://" + HOST + "/index.html" + (tired ? "#tired" : ""));
         fullScreen();
     }
 
@@ -114,6 +122,7 @@ public class MainActivity extends Activity {
             Log.w(TAG, "The page was stopped, crashed: " + detail.didCrash());
             if (view == web) {
                 web = null;
+                stopped = true;
                 view.destroy();
                 recreate();
             }
@@ -197,8 +206,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    private SharedPreferences start() {
+        return getSharedPreferences("start", MODE_PRIVATE);
+    }
+
     @Override
     protected void onPause() {
+        start().edit().putBoolean(BUSY, false).apply();
         if (web != null) web.onPause();
         super.onPause();
     }
@@ -206,6 +220,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        start().edit().putBoolean(BUSY, web != null).commit(); // written at once, before anything can go wrong
         if (web != null) web.onResume();
     }
 

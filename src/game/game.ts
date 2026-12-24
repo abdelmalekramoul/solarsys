@@ -82,6 +82,8 @@ export class Game {
   now = 0;
   fps = 60;
   failed: string | null = null;
+  /** A line for the first screen. */
+  notice = '';
   readonly cam: CameraState = { ref: 0, pos: new Vector3(), quat: new Quaternion(), fov: 60 };
   readonly overlay: HTMLCanvasElement;
   hudOn = true;
@@ -133,6 +135,7 @@ export class Game {
   applySettings() {
     const S = this.settings;
     saveSettings(S);
+    this.world.sharp = S.sharp;
     this.sound.volume = S.volume; this.sound.music = S.music;
     this.ship.invincible = !S.tough;
     this.world.stars.showLines(S.constellations);
@@ -447,6 +450,7 @@ export class Game {
   private pace(dt: number) {
     this.fps = lerp(this.fps, 1 / Math.max(dt, 0.001), 0.05);
     this.slow = dt > 1 / 38 ? this.slow + 1 : dt < 1 / 55 ? this.slow - 0.4 : this.slow * 0.98;
+    if (!this.settings.adapt) { this.world.autoScale = 1; this.slow = 0; return; }
     if (this.slow > 45) { this.world.autoScale = Math.max(0.4, this.world.autoScale * 0.86); this.slow = 0; }
     if (this.slow < -260) { this.world.autoScale = Math.min(1, this.world.autoScale * 1.1); this.slow = 0; }
   }
