@@ -44,6 +44,10 @@ TexP texture(int w, int h, GLenum internal, GLenum format, GLenum type, const vo
 }
 TexP pixel(int r, int g, int b, int a, bool srgb) { uint8_t p[4] = {(uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)a}; auto t = texture(1, 1, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, p, Repeat); t->ok = false; return t; }
 
+bool nearlyGray(const Image& im, V3& hue) {
+  double r = 0, b = 0, spread = 0, n = 0; auto each = [&](auto f) { for (size_t i = 0; i < im.px.size(); i += 4 * 997) { const uint8_t* p = &im.px[i]; if (p[1] > 24 && p[1] < 250) f(p[0] / (double)p[1], p[2] / (double)p[1]); } };
+  each([&](double x, double y) { r += x; b += y; n++; }); if (n < 100) return false; r /= n; b /= n; each([&](double x, double y) { spread += std::abs(x - r) + std::abs(y - b); }); hue = {std::pow(r, 2.2), 1, std::pow(b, 2.2)}; return spread / n < .07;
+}
 Baked bake(Image&& im, bool srgb, bool gray, bool squeeze) { // smaller copies for a distance, and packing to a sixth of the size
   Baked b; b.w = im.w; b.h = im.h; squeeze = squeeze && im.w % 4 == 0 && im.h % 4 == 0; b.packed = squeeze;
   b.internal = squeeze ? (gray ? GL_COMPRESSED_R11_EAC : srgb ? GL_COMPRESSED_SRGB8_ETC2 : GL_COMPRESSED_RGB8_ETC2) : gray ? GL_R8 : srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8; b.format = gray ? GL_RED : GL_RGBA;

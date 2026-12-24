@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <EGL/egl.h>
 #include "../ui.h"
 #include "device.h"
 
@@ -12,7 +13,7 @@ static bool wait(Game& g, double most = 90) { // until the ground is there and t
 }
 int main(int argc, char** argv) {
   std::string what = argc > 1 ? argv[1] : "title", out = argc > 2 ? argv[2] : "/tmp/shot.png"; int w = argc > 3 ? atoi(argv[3]) : 960, h = argc > 4 ? atoi(argv[4]) : 432, level = argc > 5 ? atoi(argv[5]) : 1;
-  if (!openDevice(w, h)) { std::puts("no graphics"); return 1; } gl::window = deviceWindow(); if (!gl::init()) { std::puts(gl::error.c_str()); return 1; } if (getenv("LOGZ")) gl::caps.reversed = false;
+  if (!openDevice(w, h)) { std::puts("no graphics"); return 1; } gl::window = deviceWindow(); if (!gl::init()) { std::puts(gl::error.c_str()); return 1; } if (getenv("LOGZ")) { gl::caps.reversed = false; ((void (*)(GLenum, GLenum))eglGetProcAddress("glClipControlEXT"))(0x8CA1, 0x935E); } if (getenv("PLAIN")) gl::caps.etc = false;
   Game g; g.settings.quality = level; g.settings.adapt = false; g.settings.volume = 0; g.width = w; g.height = h; g.startGraphics(); Ui ui(g); ui.start(); double yaw = argc > 6 ? atof(argv[6]) : 0, pitch = argc > 7 ? atof(argv[7]) : 0;
   auto site = [&](const char* id, double sun, double head = 90) { Start s; s.kind = Start::AtSite; s.site = id; s.sun = sun; s.heading = head; g.begin(s, nullptr); };
   auto orbit = [&](const char* id, double alt, double sun, double lat = 12, double lon = 0) { Start s; s.kind = Start::InOrbit; s.body = bodyIndex(id); s.alt = alt; s.lat = lat; s.lon = lon; s.heading = 80; s.sun = sun; g.begin(s, nullptr); };

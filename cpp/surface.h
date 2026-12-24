@@ -36,7 +36,7 @@ public:
 private:
   Pools& pools; std::shared_ptr<WorldShape> shape; std::vector<std::unique_ptr<Node>> roots; int frame = 0, count = 0, shapeJob = 0; double horizon = 0, low = 0; double soil; V3 gazeDir;
   std::unique_ptr<Node> node(TileKey k, Node* parent);
-  double distance(const Node& n) const, want(const Node& n) const, splitAt(int level) const { return level == 0 ? 1e30 : detail * tileSize(body.radius, level - 1) * 1.05; }
+  double distance(const Node& n) const, want(const Node& n) const; double splitAt(int level) const { return level == 0 ? 1e30 : detail * tileSize(body.radius, level - 1) * 1.05; }
   void request(Node& n, double dist, double now), receive(Node& n, std::shared_ptr<TileData> d), visit(Node& n, const V3& rel, const Q& rot, double now), put(Node& n, const V3& rel, const Q& rot, double now, double dist);
   void askPaint(Node& n, double now, double p), painting(Node& n, double now, double dist), release(Node& n), prune(Node& n, int keep); Pool& pool(const Node& n) { return n.net ? pools.net : pools.cpu; }
 };

@@ -7,6 +7,7 @@ precision highp float;
 in vec3 vBody, vW;
 in vec2 vUv;
 out vec4 frag;
+uniform float uMapGray; // 1: the map is a gray picture in screen brightness
 uniform sampler2D tMap, tSlopes, tSoil;
 uniform mat3 uRot;               // body axes to world
 uniform vec3 uSun, uSunE;        // direction to the Sun and its strength here
@@ -65,7 +66,7 @@ LOG_DEPTH_FRAG
   vec4 gs = globe(tSlopes, ll);
   vec2 g = gs.rg * 2. - 1.; g = sign(g) * g * g;
   float height = mix(uSlopeRange.x, uSlopeRange.y, gs.b), glow = 0.;
-  vec3 base = globe(tMap, ll).rgb * uTint;
+  vec3 base = globe(tMap, ll).rgb; if (uMapGray > .5) base = vec3(pow(base.r, 2.2)); base *= uTint;
 
   #ifdef TILE
     vec2 suv = (vUv * 64. + .5) / 65.;

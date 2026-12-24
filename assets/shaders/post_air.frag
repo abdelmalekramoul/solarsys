@@ -70,7 +70,7 @@ void main(){
       for (int i = 0; i < N; i++) {
         float f = float(i + 1) / float(N);
         f = inside ? (ends && t1 < 60. ? f : f * f) : ends ? 1. - (1. - f) * (1. - f) : f;
-        float b = mix(t0, t1, f), t = mix(a, b, inside ? .25 + .5 * j : .44 + .12 * j), h;
+        float b = mix(t0, t1, f), t = mix(a, b, .44 + .12 * j), h;
         if (c0 > a && c0 <= b) { vec4 cl = cloud(o + e * c0, e, c0, L); S += T * cl.a * cl.rgb; T *= 1. - cl.a; }
         if (c1 > a && c1 <= b) { vec4 cl = cloud(o + e * c1, e, c1, L); S += T * cl.a * cl.rgb; T *= 1. - cl.a; }
         vec3 p = o + e * t, sR, sM; float r = length(p); h = max(r - uAir.y, 0.); float mu = dot(p, L) / r;

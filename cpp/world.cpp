@@ -38,14 +38,14 @@ World::World(int level) : q(quality(level)), pools(q.ground), sun(q.storms) {
 }
 World::~World() { for (auto& v : visuals) v.surface.reset(); }
 
-void World::load(TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void()> then) {
+void World::load(TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void(const Baked&)> then, bool color) {
   TexP* where = &t; bool smooth = path.find("jupiter") != std::string::npos || path.find("saturn") != std::string::npos || path.find("milky") != std::string::npos || path.find("venus_clouds") != std::string::npos || path.find("titan") != std::string::npos; // soft clouds show the blocks of a packed picture
-  pools.cpu.add(-5, [where, path, srgb, gray, maxW, flags, then, smooth] { Image im = loadImage(path, maxW); auto b = std::make_shared<Baked>(); if (im.w) *b = bake(std::move(im), srgb, gray, !smooth && caps.etc); return [where, b, flags, then] { if (!b->w) return; auto x = std::make_shared<Tex>(); upload(*x, *b, flags); *where = x; if (then) then(); }; });
+  pools.cpu.add(-5, [where, path, srgb, gray, maxW, flags, then, smooth, color] { Image im = loadImage(path, maxW); auto b = std::make_shared<Baked>(); V3 hue; bool one = color && caps.etc && im.w && nearlyGray(im, hue); if (im.w) *b = bake(std::move(im), srgb && !one, gray || one, !smooth && caps.etc); if (one) { b->gray = true; b->hue = hue; } return [where, b, flags, then] { if (!b->w) return; auto x = std::make_shared<Tex>(); upload(*x, *b, flags); *where = x; if (then) then(*b); }; });
 }
 void World::prepare(int i) { // starts loading a world's maps; safe to call often
   auto& x = visuals[i]; auto& b = BODIES[i]; if (x.asked || !b.map) return;
-  x.asked = true; load(x.map, std::string("maps/") + b.map + ".webp", true, false, q.maps, RepeatX, [&x, &b] { x.loaded = true; x.tint = {b.tint[0], b.tint[1], b.tint[2]}; });
-  if (b.deckMap) load(x.deckMap, std::string("maps/") + b.deckMap + ".webp", true, false, q.maps, RepeatX, [&x] { x.deckTint = grayV(1); });
+  x.asked = true; load(x.map, std::string("maps/") + b.map + ".webp", true, false, q.maps, RepeatX, [&x, &b](const Baked& k) { x.loaded = true; x.gray = k.gray; x.tint = {b.tint[0] * k.hue.x, b.tint[1] * k.hue.y, b.tint[2] * k.hue.z}; }, true);
+  if (b.deckMap) load(x.deckMap, std::string("maps/") + b.deckMap + ".webp", true, false, q.maps, RepeatX, [&x](const Baked&) { x.deckTint = grayV(1); });
 }
 void World::open(int i, const Sky&) {
   auto& x = visuals[i]; auto& b = BODIES[i]; if (x.surface) return;
@@ -117,7 +117,7 @@ V3 airSunlight(int i, double h, double mu, double sun) { // the same sum as the 
 void World::light(int i, Params& s, const Sky& sky) const {
   auto& x = visuals[i]; auto& b = BODIES[i]; s.set("uRot", mat3(sky.rot[i])); s.set("uSun", x.sun); s.set("uSunE", grayV(x.energy)); s.set("uTime", std::fmod(time, 3600)); s.set("uSunAng", BODIES[0].radius / sky.pos[i].len()); float f[16]; blockers(i, f); s.set("uBlock", f, 16);
   V3 shine{0, 1, 0}, power; if (b.parent > 0) { auto& y = visuals[b.parent]; auto& p = BODIES[b.parent]; V3 d = y.rel - x.rel; double l = d.len(); shine = d / l; power = rgb(p.color) * (2 * x.energy * p.albedo * sq(p.radius / l) * std::pow(clamp((1 - dot(shine, y.sun)) / 2, 0, 1), 1.5) * .67); } // earthshine on the Moon, Jupiter-light on Io
-  s.set("uShine", shine); s.set("uShineE", power); s.set("uOwnAir", airBody == i ? 1. : 0.); s.set("uRadius", b.radius); s.set("uSlopeRange", x.lo, x.hi); s.set("uTint", x.tint); s.set("uVeil", b.deckHeight > 0 ? .94 : 0.); s.set("tMap", x.map); s.set("tSlopes", x.slopes); s.set("tSoil", soil); s.set("tNight", night); s.set("tClouds", clouds); s.set("uCloudTurn", 0.);
+  s.set("uShine", shine); s.set("uShineE", power); s.set("uOwnAir", airBody == i ? 1. : 0.); s.set("uRadius", b.radius); s.set("uSlopeRange", x.lo, x.hi); s.set("uTint", x.tint); s.set("uVeil", b.deckHeight > 0 ? .94 : 0.); s.set("tMap", x.map); s.set("uMapGray", x.gray ? 1. : 0.); s.set("tSlopes", x.slopes); s.set("tSoil", soil); s.set("tNight", night); s.set("tClouds", clouds); s.set("uCloudTurn", 0.);
 }
 void World::choosePatches(int i, Params& s) const { // the two best photographs for the ground under the camera
   auto& x = visuals[i]; double on[2] = {0, 0}; for (auto* k : {"tPatch0", "tPatch1"}) s.set(k, plainPixel(128)); for (auto* k : {"uPatch0", "uPatch1"}) s.set(k, 0, 0, 1, 1);
@@ -202,7 +202,7 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
     std::sort(grounds.begin(), grounds.end(), [&](auto& a, auto& b) { return visuals[a.i].dist < visuals[b.i].dist; });
     for (auto& g : grounds) {
       auto& x = visuals[g.i]; auto& b = BODIES[g.i]; Params s; light(g.i, s, sky); choosePatches(g.i, s); state(true, true, Solid, 1);
-      if (g.deck) { double R = b.radius + b.deckHeight; s.set("uRadius", R); s.set("uTint", x.deckTint); s.set("tMap", x.deckMap); s.set("tSlopes", plainPixel(128)); s.set("uVeil", 0.); s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], R)); program("ground", soft).use({&s, &air, &shadow, &view, &solid}); globe->draw(); continue; }
+      if (g.deck) { double R = b.radius + b.deckHeight; s.set("uRadius", R); s.set("uTint", x.deckTint); s.set("tMap", x.deckMap); s.set("uMapGray", 0.); s.set("tSlopes", plainPixel(128)); s.set("uVeil", 0.); s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], R)); program("ground", soft).use({&s, &air, &shadow, &view, &solid}); globe->draw(); continue; }
       if (g.s) { auto& p = program("ground", defines(g.i, true)); p.use({&s, &air, &shadow, &view, &solid}); g.s->draw(p, sky.rot[g.i], eye); } else { s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], b.radius)); program("ground", defines(g.i, false)).use({&s, &air, &shadow, &view, &solid}); globe->draw(); }
     }
     for (int i : gas) { float f[16]; blockers(i, f); giants.draw(i, visuals[i].rel, sky.rot[i], time, visuals[i].sun, visuals[i].energy, BODIES[0].radius / sky.pos[i].len(), f, visuals[i].map, view); }

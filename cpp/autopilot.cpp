@@ -135,7 +135,7 @@ void Autopilot::landing(Commands& cmd) {
 
 Target bodyTarget(int b) { Target t; t.type = Target::World; t.body = b; t.name = BODIES[b].name; return t; }
 Target siteTarget(const Site& p) { Target t; t.type = Target::Place; t.body = p.body; t.name = p.name; t.site = p; return t; }
-Target stationTarget() { Target t; t.type = Target::Station; t.body = EARTH; t.name = "Space station"; return t; }
+Target stationTarget() { Target t; t.type = Target::Station; t.body = EARTH; t.name = "Meridian Station"; return t; }
 Target fixedOrbit(int b, double lat, double lon) {
   DayOrbit d = dayOrbit(b); Target t; t.type = Target::Circle; t.body = b; t.name = std::string(BODIES[b].name) + ", fixed orbit"; t.radius = d.radius; t.lat = d.natural ? 0 : lat; t.lon = lon; return t;
 }

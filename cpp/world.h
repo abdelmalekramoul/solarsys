@@ -11,7 +11,7 @@ class World {
 public:
   static constexpr double SUN_POWER = 3.3;
   struct Visual {
-    V3 rel, sun{1, 0, 0}; double px = 0, dist = 1e30, energy = 1; bool asked = false, loaded = false; gl::TexP map, slopes, deckMap; double lo = 0, hi = 1; V3 tint{1, 1, 1}, deckTint{1, 1, 1}; std::unique_ptr<Surface> surface;
+    V3 rel, sun{1, 0, 0}; double px = 0, dist = 1e30, energy = 1; bool asked = false, loaded = false, gray = false; gl::TexP map, slopes, deckMap; double lo = 0, hi = 1; V3 tint{1, 1, 1}, deckTint{1, 1, 1}; std::unique_ptr<Surface> surface;
     struct Patch { std::string id; gl::TexP tex; const HeightInfo* info; }; std::vector<Patch> patches;
   };
   struct Gaze { int body; V3 dir; double spread; bool stars, filter; }; struct Home { int body; V3 rel; };
@@ -29,7 +29,7 @@ public:
 private:
   Sun sun; Giants giants; gl::TexP soil, clouds, night, milky; gl::MeshP globe; gl::TargetP transmit, multi, skyLight, scene, airOut, lit, ldr, meter, expose[2], cascade[3]; std::vector<gl::TargetP> downs, ups; int flip = 0, tabled = -1, scaledW = 0, scaledH = 0, made = -1, shadowFrame = 0; double depthIn = 1;
   gl::Params post; V3 lastAnchor[3]; M4 base[3]; bool shadowOn = false;
-  void load(gl::TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void()> then = {}); void open(int i, const Sky& sky); std::string defines(int i, bool tile) const; double rim(int i, const Sky& sky) const; V3 dayAt(int i, const V3& from) const; double moonShade(int i, const V3& p) const;
+  void load(gl::TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void(const gl::Baked&)> then = {}, bool color = false); void open(int i, const Sky& sky); std::string defines(int i, bool tile) const; double rim(int i, const Sky& sky) const; V3 dayAt(int i, const V3& from) const; double moonShade(int i, const V3& p) const;
   void blockers(int i, float* out) const, useAir(int body), light(int i, gl::Params& s, const Sky& sky) const, choosePatches(int i, gl::Params& s) const, lightThings(const V3& at), shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, const V3& focus, bool shipOnly, const std::vector<Caster>& ground), pass(const char* name, const gl::Target* t, const gl::Params& p, const std::string& defines = "");
   void finish(double dt, bool snap, const std::function<void()>& overlay);
 };

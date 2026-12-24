@@ -101,7 +101,7 @@ void Game::prepare() { // waits for real ground under the ship, then sets it dow
   Ship& s = ship; bool near = s.around.alt < 60000 && s.body().kind == Kind::Rock, ok = !near; double waited = now - loadStart; Surface* surf = world->surface(s.ref); Ground g; g.size = 1e9;
   if (near && surf && surf->ready()) { V3 p = s.toBody(s.pos); if (surf->groundAt(p, g) >= 0) { built->pad(s.ref, p, g); if (placing) { s.pos = s.around.up * (s.body().radius + g.h + SHIP_REST + *placing); s.vel = s.airVelocity(); } ok = g.size < (s.around.alt < 9000 || (placing && *placing == 0) ? 90 : 3000) || waited > 25; } }
   bool fine = ok && waited > .9; double goal = fine && (world->visuals[s.ref].loaded || waited > 12) ? 1 : .94 * (1 - std::exp(-waited / 4)); loading = std::max(loading, std::min(goal, .94));
-  if ((fine && goal == 1) || waited > 40) { if (placing && *placing == 0) s.park(); placing.reset(); loading = 1; snap = 3; orbit.frame = s.quat; if (world->onlineEarth && s.ref == EARTH && surf && surf->offline) say("Satellite photos are not reachable, so Earth uses the built-in map.", 1); }
+  if ((fine && goal == 1) || waited > 40) { if (placing && *placing == 0) s.park(); s.measure(); placing.reset(); loading = 1; snap = 3; orbit.frame = s.quat; if (world->onlineEarth && s.ref == EARTH && surf && surf->offline) say("Satellite photos are not reachable, so Earth uses the built-in map.", 1); }
 }
 void Game::backdrop() { // behind the title: the ship high over the Earth, with the Sun low
   Ship& s = ship; double t = secondsFromDate(2026, 10, 22, 9); int i = EARTH; sky.update(t); V3 sun = -sky.pos[i].unit(), side = cross(V3{0, 1, 0}, sun).unit(), up = (sun * .42 + side * .86 + V3{0, .2, 0}).unit(), pos = up * (BODIES[i].radius + 420e3), f = -flat(side, up).unit();
@@ -217,8 +217,8 @@ void Game::hear() {
 }
 bool Game::stepDone(const std::string& id, int n) {
   Ship& s = ship; const Around& A = s.around; auto path = [&] { return orbitFrom(s.pos, s.vel, s.body().gm, s.sky.rot[s.ref] * V3{0, 1, 0}); }; auto site = [&](const char* k) { return s.ref == siteById(k).body ? reach(siteTarget(siteById(k))) : 1e12; };
-  if (id == "first") return n == 0 ? A.agl > 40 : n == 1 ? !s.landed && A.vSurf > 40 : n == 2 ? site("apollo17") > 2000 : n == 3 ? s.landed && site("apollo17") > 1000 : s.landed && site("apollo17") < 40;
-  if (id == "orbit") { if (n == 3) { Orbit o = path(); return !o.escaping && o.rp - s.body().radius > 120e3; } return n == 0 ? A.agl > 300 : n == 1 ? s.mode == Mode::Main && !s.landed : n == 2 ? A.alt > 100e3 : s.throttle == 0 && s.mode == Mode::Main; }
+  if (id == "first") return n == 0 ? !s.landed && A.agl > 40 : n == 1 ? !s.landed && A.vSurf > 40 : n == 2 ? site("apollo17") > 2000 : n == 3 ? s.landed && site("apollo17") > 1000 : s.landed && site("apollo17") < 40;
+  if (id == "orbit") { if (n == 3) { Orbit o = path(); return !o.escaping && o.rp - s.body().radius > 120e3; } return n == 0 ? !s.landed && A.agl > 300 : n == 1 ? s.mode == Mode::Main && !s.landed : n == 2 ? A.alt > 100e3 : s.throttle == 0 && s.mode == Mode::Main; }
   if (id == "dock") return n == 0 ? reach(stationTarget()) < 300 : n == 1 ? reach(stationTarget()) < 120 && closing() < 1 : dockGap() < 40 && closing() < .5;
   if (id == "entry") return n == 0 ? A.alt < 75e3 || s.skin > 1100 : n == 1 ? A.vSurf < 1000 && A.alt < 70e3 : s.landed;
   if (id == "mars") return n == 0 ? path().rp - s.body().radius < 40e3 || A.alt < 60e3 : n == 1 ? s.ref == bodyIndex("mars") && s.mode == Mode::Hover && A.alt < 25e3 : s.landed && site("jezero") < 2000;
@@ -248,7 +248,7 @@ void Game::camera(double dt, bool live) {
     c.quat = facing((at - c.pos).unit(), up); c.fov = settings.fov * (s.light() ? 1 + .16 * clamp(std::log10(std::max(1., s.cruiseSpeed / 1e6)) / 3.5, 0, 1.4) : 1);
   } else {
     head.yaw = clamp(head.yaw + dx * .0035 / zoom, -2, 2); head.pitch = clamp(head.pitch + dy * .0035 / zoom, -.9, 1.1); if (z) zoom = clamp(zoom * std::pow(.86, z), 1, 12); // the finger drags the world, not the head
-    c.pos = s.pos + s.quat * (view == View::Cockpit ? PILOT_EYE : V3{0, .4, -14.2}); c.quat = s.quat * Q::axis({0, 1, 0}, head.yaw) * Q::axis({1, 0, 0}, head.pitch - (view == View::Cockpit ? .17 : 0)); c.fov = (settings.fov + 4) / zoom;
+    c.pos = s.pos + s.quat * (view == View::Cockpit ? PILOT_EYE : V3{0, .4, -14.2}); c.quat = s.quat * Q::axis({0, 1, 0}, head.yaw) * Q::axis({1, 0, 0}, head.pitch - (view == View::Cockpit ? .26 : 0)); c.fov = (settings.fov + 4) / zoom;
   }
   if (width < height) c.fov = clamp(2 * std::atan(std::tan(c.fov * DEG / 2) * 1.25) / DEG, 1, 100); // upright phone: a taller view
   double k = !s.crashed.empty() || !live ? 0 : clamp(s.dynamic / 60000, 0, 1) * .5 + (s.fx.boost ? .25 : 0) + s.fx.main * .1 * (s.mode == Mode::Main ? 1 : .3) + (A.stalled ? .5 : 0); O.shake += (k - O.shake) * ease(5, dt); // air, engines and boost shake the picture a little

@@ -22,8 +22,9 @@ using TexP = std::shared_ptr<Tex>;
 enum { Repeat = 1, RepeatX = 2, Nearest = 4, Mips = 8, Compare = 16 };
 TexP texture(int w, int h, GLenum internal, GLenum format, GLenum type, const void* data, int flags = 0);
 TexP pixel(int r, int g, int b, int a = 255, bool srgb = false);
-struct Baked { int w = 0, h = 0; GLenum internal = 0, format = 0; bool packed = false; std::vector<std::vector<uint8_t>> mips; }; // ready for the chip, made on any thread
+struct Baked { int w = 0, h = 0; GLenum internal = 0, format = 0; bool packed = false; V3 hue{1, 1, 1}; bool gray = false; std::vector<std::vector<uint8_t>> mips; }; // ready for the chip, made on any thread
 Baked bake(Image&& im, bool srgb, bool gray, bool squeeze);
+bool nearlyGray(const Image& im, V3& hue); // hue: its average colour, brightness taken out
 void upload(Tex& t, const Baked& b, int flags);
 
 struct Val { int n = 0; float f[48]; GLuint tex = 0; GLenum target = 0; };
