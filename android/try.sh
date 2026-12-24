@@ -20,5 +20,8 @@ sleep 5; picture 4-back
 adb logcat -d -s Spaceship:V chromium:V AndroidRuntime:E > pictures/log.txt
 adb shell dumpsys meminfo "$APP" | head -40 > pictures/memory.txt
 adb shell dumpsys package com.google.android.webview | grep -m1 versionName >> pictures/memory.txt
-grep -c "" pictures/log.txt
+cat pictures/log.txt pictures/memory.txt
+# small copies of the pictures, so that they can be read from the log too
+command -v convert > /dev/null || sudo apt-get install -y -qq imagemagick > /dev/null
+for p in pictures/*.png; do echo "::group::$p"; convert "$p" -resize 900x -quality 70 jpg:- | base64 -w 0; echo; echo "::endgroup::"; done
 ! grep -E "FATAL EXCEPTION|The page was stopped|Uncaught" pictures/log.txt
