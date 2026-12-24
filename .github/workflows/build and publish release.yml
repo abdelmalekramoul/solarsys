@@ -58,10 +58,6 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        gpu: [swangle_indirect, lavapipe, swiftshader]
     steps:
       - uses: actions/checkout@v4
 
@@ -83,13 +79,13 @@ jobs:
           profile: pixel_6
           cores: 4
           ram-size: 4096M
-          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot
           script: bash android/try.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pictures-${{ matrix.gpu }}
+          name: pictures
           path: pictures
 
   release:

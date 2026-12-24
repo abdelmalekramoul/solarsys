@@ -4,6 +4,7 @@
 APP=io.github.abdelmalekramoul.spaceship
 mkdir -p pictures
 adb() { timeout 60 "$(type -P adb)" "$@"; }
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r spaceship-simulator-*.apk || exit 1
 "$(type -P adb)" logcat -v time > pictures/all.txt & LOG=$!
 adb shell am start -W -n "$APP/.MainActivity"
@@ -13,11 +14,11 @@ read -r W H < <(adb shell dumpsys window displays | grep -o 'cur=[0-9]*x[0-9]*' 
 echo "screen $W x $H"
 sleep 12; picture 2-title
 adb shell input tap $((W * 86 / 100)) $((H * 22 / 100))
-sleep 45; picture 3-flight
+for i in 3 4 5; do sleep 20; picture $i-flight; done
 adb shell input swipe $((W * 81 / 100)) $((H * 74 / 100)) $((W * 81 / 100)) $((H * 74 / 100)) 6000
-sleep 4; picture 4-up
+sleep 4; picture 6-up
 adb shell input keyevent BACK
-sleep 4; picture 5-back
+sleep 4; picture 7-back
 adb shell dumpsys meminfo "$APP" | grep -E "TOTAL|Graphics|Native Heap" | head -5
 adb shell dumpsys webviewupdate | grep -m1 "Current WebView package"
 RUNNING=$(adb shell pidof "$APP")
