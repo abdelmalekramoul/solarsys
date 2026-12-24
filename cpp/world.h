@@ -18,7 +18,7 @@ public:
   Quality q; Pools pools; Stars stars; Visual visuals[N_BODIES]; std::vector<Thing> things; Eye eye;
   gl::Params view, air, shadow, solid, final; // values shared by many shaders
   double sharp = 1, autoScale = 1, energyHere = SUN_POWER, storm = 100, time = 0; bool onlineEarth = true, blind = false; int insideOf = -1, airBody = -1; std::optional<Gaze> gaze; std::optional<Home> home;
-  V3 sunHere{1, 1, 1}, sunDir{1, 0, 0}, beta, groundTint; Deep deep; int W = 0, H = 0;
+  V3 sunHere{1, 1, 1}, sunDir{1, 0, 0}, beta, groundTint; Deep deep; int W = 0, H = 0, shadowTris[3] = {}, shadowDraws[3] = {};
 
   explicit World(int level); ~World();
   void resize(int w, int h); void prepare(int i); Surface* surface(int i) { return visuals[i].surface.get(); }
@@ -30,7 +30,7 @@ private:
   Sun sun; Giants giants; gl::TexP soil, clouds, night, milky; gl::MeshP globe; gl::TargetP transmit, multi, skyLight, scene, airOut, lit, ldr, meter, expose[2], cascade[3]; std::vector<gl::TargetP> downs, ups; int flip = 0, tabled = -1, scaledW = 0, scaledH = 0, made = -1, shadowFrame = 0; double depthIn = 1;
   gl::Params post; V3 lastAnchor[3]; M4 base[3]; bool shadowOn = false;
   void load(gl::TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void(const gl::Baked&)> then = {}, bool color = false); void open(int i, const Sky& sky); std::string defines(int i, bool tile) const; double rim(int i, const Sky& sky) const; V3 dayAt(int i, const V3& from) const; double moonShade(int i, const V3& p) const;
-  void blockers(int i, float* out) const, useAir(int body), light(int i, gl::Params& s, const Sky& sky) const, choosePatches(int i, gl::Params& s) const, lightThings(const V3& at), shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, const V3& focus, bool shipOnly, const std::vector<Caster>& ground), pass(const char* name, const gl::Target* t, const gl::Params& p, const std::string& defines = "");
+  void blockers(int i, float* out) const, useAir(int body), light(int i, gl::Params& s, const Sky& sky) const, choosePatches(int i, gl::Params& s) const, lightThings(const V3& at), shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, const V3& focus, bool shipOnly, const std::vector<Caster>* ground), pass(const char* name, const gl::Target* t, const gl::Params& p, const std::string& defines = "");
   void finish(double dt, bool snap, const std::function<void()>& overlay);
 };
 V3 airSunlight(int body, double h, double mu, double sunSize); // sunlight left after its way through the air

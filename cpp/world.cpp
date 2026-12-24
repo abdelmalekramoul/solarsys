@@ -139,19 +139,19 @@ void World::lightThings(const V3& at) { // what the ship and other built things 
 
 // ---- shadows ---------------------------------------------------------------------------------------------------------------
 
-void World::shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, const V3& focus, bool shipOnly, const std::vector<Caster>& ground) { // three squares, each about ten times wider than the last
+void World::shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, const V3& focus, bool shipOnly, const std::vector<Caster>* ground) { // three squares, each about ten times wider than the last
   float* M = shadow.v["uShadowM"].f; shadow.set("uShadowInfo", on && !shipOnly ? 1 : 0, caps.reversed ? 1 : 0, 1. / q.shadow, 0); if (!on) return;
-  shadowFrame++; Q l = facing(-sun, std::abs(sun.y) > .9 ? V3{1, 0, 0} : V3{0, 1, 0}); V3 X = l * V3{1, 0, 0}, Y = l * V3{0, 1, 0}, a = rot * anchor; static const double SIZE[3] = {70, 900, 16000}; const double flipZ = caps.reversed ? 1 : -1;
+  shadowFrame++; Q l = facing(-sun, std::abs(sun.y) > .9 ? V3{1, 0, 0} : V3{0, 1, 0}); V3 X = l * V3{1, 0, 0}, Y = l * V3{0, 1, 0}, a = rot * anchor; static const double SIZE[3] = {70, 900, 16000};
   for (int i = 0; i < (shipOnly ? 1 : 3); i++) {
     if (i == 2 && shadowFrame % 4 != 1 && shadowFrame > 8) { M4 t; V3 d = a - lastAnchor[i]; t.m[12] = d.x; t.m[13] = d.y; t.m[14] = d.z; (base[i] * t).to(M + i * 16); continue; } // redrawn every fourth frame; in between it slides with the camera
-    double S = SIZE[i], half = S / 2, texel = S / q.shadow, px = i == 0 ? dot(focus, X) : 0, py = i == 0 ? dot(focus, Y) : 0, wx = dot(a, X) + px, wy = dot(a, Y) + py, sx = px - (wx - std::round(wx / texel) * texel), sy = py - (wy - std::round(wy / texel) * texel), depth = std::max(S * 1.5, 9000.), far = depth * 2; // moves in whole texels as seen from the ground
+    int d0 = draws, t0 = tris; double S = SIZE[i], half = S / 2, texel = S / q.shadow, px = i == 0 ? dot(focus, X) : 0, py = i == 0 ? dot(focus, Y) : 0, wx = dot(a, X) + px, wy = dot(a, Y) + py, sx = px - (wx - std::round(wx / texel) * texel), sy = py - (wy - std::round(wy / texel) * texel), depth = std::max(S * 1.5, 9000.), far = depth * 2; // moves in whole texels as seen from the ground
     V3 at = X * sx + Y * sy + sun * depth; M4 V = M4::compose(l.inv() * -at, l.inv()), P; for (double& v : P.m) v = 0; P.m[0] = P.m[5] = 1 / half; P.m[15] = 1; if (caps.reversed) { P.m[10] = 1 / far; P.m[14] = 1; } else { P.m[10] = -2 / far; P.m[14] = -1; }
     Params u; u.set("viewMatrix", V); u.set("projectionMatrix", P); begin(cascade[i].get()); glDepthMask(GL_TRUE); glClearDepthf(caps.reversed ? 0 : 1); glClear(GL_DEPTH_BUFFER_BIT); state(true, true, Solid, 0);
     auto inSquare = [&](const M4& m, double r) { V3 c{m.m[12], m.m[13], m.m[14]}; return std::abs(dot(c, X) - sx) < half + r && std::abs(dot(c, Y) - sy) < half + r; };
-    if (!shipOnly) { auto& p = program("ground_shadow"); p.use({&u}); Params o; for (auto& c : ground) if (!c.rock && inSquare(c.m, c.r) && (i > 0 || c.r < 5000)) { o.set("modelMatrix", c.m); o.set("uSplit", c.split); p.also(o); c.mesh->draw(); } }
+    if (!shipOnly) { auto& p = program("ground_shadow"); p.use({&u}); Params o; for (auto& c : ground[i]) if (inSquare(c.m, c.r)) { o.set("modelMatrix", c.m); o.set("uSplit", c.split); p.also(o); c.mesh->draw(); } }
     auto& p = program("solid_shadow"); auto& pi = program("solid_shadow", "#define INSTANCED\n"); Params o;
     for (int inst = 0; inst < 2; inst++) { auto& g = inst ? pi : p; bool started = false; for (auto& t : things) if (t.shadow && (t.mesh->instances > 0) == (inst > 0) && inSquare(t.m, t.r) && t.r * 2 > texel * 2) { if (!started) { g.use({&u}); started = true; } o.set("modelMatrix", t.m); g.also(o); t.mesh->draw(); } }
-    M4 B; for (double& v : B.m) v = 0; B.m[0] = B.m[5] = .5; B.m[12] = B.m[13] = .5; B.m[15] = 1; B.m[10] = caps.reversed ? 1 : .5; B.m[14] = caps.reversed ? 0 : .5; base[i] = B * P * V; lastAnchor[i] = a; base[i].to(M + i * 16); (void)flipZ;
+    M4 B; for (double& v : B.m) v = 0; B.m[0] = B.m[5] = .5; B.m[12] = B.m[13] = .5; B.m[15] = 1; B.m[10] = caps.reversed ? 1 : .5; B.m[14] = caps.reversed ? 0 : .5; base[i] = B * P * V; lastAnchor[i] = a; base[i].to(M + i * 16); shadowDraws[i] = draws - d0; shadowTris[i] = tris - t0;
   }
 }
 
@@ -191,8 +191,8 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
   if (inI >= 0) { auto& x = visuals[inI]; V3 lit = dayAt(inI, -x.rel), c = rgb(BODIES[inI].color); deep.update(inI, sky.rot[inI].inv() * -x.rel, depthIn, sky.rot[inI], {lit.x / std::max(c.x, .01), lit.y / std::max(c.y, .01), lit.z / std::max(c.z, .01)}, now, storm, dt); }
   bool filter = gaze && gaze->body == 0 && gaze->filter; sun.update(visuals[0].rel, sky.rot[0], time, storm, eye, filter);
 
-  Surface* low = near[0] > 0 ? visuals[near[0]].surface.get() : nullptr; std::vector<Caster> cast; lightThings(shipRel);
-  if (low && low->ready() && visuals[near[0]].dist - BODIES[near[0]].radius < 72000 && inI < 0) { auto& x = visuals[near[0]]; low->casters(cast, sky.rot[near[0]], 14000); shadows(dot(x.rel.unit(), x.sun) < .12, x.sun, low->eye, sky.rot[near[0]], shipRel, false, cast); } else shadows(seen > 0 || inI >= 0, inI >= 0 ? -(shipRel - visuals[inI].rel).unit() : sunDir, {}, {}, shipRel, true, cast);
+  Surface* low = near[0] > 0 ? visuals[near[0]].surface.get() : nullptr; std::vector<Caster> cast[3]; lightThings(shipRel);
+  if (low && low->ready() && visuals[near[0]].dist - BODIES[near[0]].radius < 72000 && inI < 0) { auto& x = visuals[near[0]]; static const double RANGE[3] = {120, 1500, 14000}; for (int i = 0; i < 3; i++) low->casters(cast[i], sky.rot[near[0]], RANGE[i], i == 0 ? 0 : i == 1 ? 90 : 600); shadows(dot(x.rel.unit(), x.sun) < .12, x.sun, low->eye, sky.rot[near[0]], shipRel, false, cast); } else shadows(seen > 0 || inI >= 0, inI >= 0 ? -(shipRel - visuals[inI].rel).unit() : sunDir, {}, {}, shipRel, true, cast);
 
   begin(scene.get()); glDepthMask(GL_TRUE); glClearColor(0, 0, 0, 1); glClearDepthf(caps.reversed ? 0 : 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   if (inI >= 0) deep.draw(view); else stars.draw(view, eye.quat, eye, beta, gaze && !gaze->stars, milky);

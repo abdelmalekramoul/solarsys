@@ -29,7 +29,7 @@ public:
   bool ready() const { for (auto& r : roots) if (!r->data) return false; return true; }
   void update(const V3& rel, const Q& rot, double now);
   void draw(gl::Prog& p, const Q& rot, const Eye& e);
-  void casters(std::vector<Caster>& out, const Q& rot, double range) const;
+  void casters(std::vector<Caster>& out, const Q& rot, double range, double least) const; // ground for a shadow picture, with no tile smaller than `least`
   int groundAt(const V3& p, Ground& out, bool normal = true) const; // tile level used, or -1 while nothing has loaded
   template <class F> void near(int level, double range, F f) const { std::vector<const Node*> st; for (auto& r : roots) st.push_back(r.get()); while (!st.empty()) { auto* n = st.back(); st.pop_back(); if (!n->data || (eye - n->center).len() - n->size * .75 > range) continue; if (n->k.level == level) { f(*n); continue; } for (auto& c : n->kids) st.push_back(c.get()); } }
   std::function<void(gl::TexP, double, double)> onSlopes; bool shaped() const { return !!shape; }

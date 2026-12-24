@@ -1,4 +1,5 @@
 #include "surface.h"
+#include <unordered_set>
 using namespace gl;
 constexpr int VV = GRID + 1, RING = GRID * 4, CORNERS = VV * VV + RING;
 
@@ -103,7 +104,9 @@ void Surface::draw(Prog& p, const Q& rot, const Eye& e) {
   std::sort(order.begin(), order.end()); // nearest first, so that hidden ground costs nothing
   Params place; for (auto& [d, i] : order) { auto& [n, w] = drawn[i]; place.set("modelMatrix", M4::compose(w, rot)); place.set("uSplit", splitAt(n->k.level)); p.also(place); p.also(n->own); n->mesh->draw(); }
 }
-void Surface::casters(std::vector<Caster>& out, const Q& rot, double range) const { for (auto& [n, w] : drawn) if (w.len() - n->data->bound < range) out.push_back({n->mesh.get(), M4::compose(w, rot), n->data->bound, splitAt(n->k.level), false}); }
+void Surface::casters(std::vector<Caster>& out, const Q& rot, double range, double least) const {
+  std::unordered_set<const Node*> done; for (auto& [n, w] : drawn) if (w.len() - n->data->bound < range) { const Node* a = n; while (a->size < least && a->parent && a->parent->mesh) a = a->parent; if (!done.insert(a).second) continue; V3 at = a == n ? w : w + rot * (a->center - n->center); out.push_back({a->mesh.get(), M4::compose(at, rot), a->data->bound, splitAt(a->k.level), false}); }
+}
 
 int Surface::groundAt(const V3& p, Ground& out, bool normal) const {
   double s, t; int f = cubeCoords(p, s, t); double S = (s + 1) / 2, T = (t + 1) / 2; const Node* n = roots[f].get(); if (!n->data) return -1;
