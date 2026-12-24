@@ -1,10 +1,12 @@
 import { render } from 'preact';
+import { TOUCH } from './core/device.ts';
 import { Game } from './game/game.ts';
 import { MISSIONS } from './game/missions.ts';
 import { App } from './ui/App.tsx';
 
 const ui = document.getElementById('ui')!;
-const stop = (title: string, text: string) => render(<div class="title pause"><header><h1>{title}</h1><p>{text}</p></header></div>, ui);
+document.documentElement.classList.toggle('touch', TOUCH);
+const stop = (title: string, text: string) => render(<div class="title pause"><header><h1>{title}</h1><p>{text}</p></header><nav><button class="main" onClick={() => location.reload()}>Start again</button></nav></div>, ui);
 
 try {
   const g = new Game(document.getElementById('view') as HTMLCanvasElement, document.getElementById('marks') as HTMLCanvasElement);
@@ -13,9 +15,18 @@ try {
   const loop = (t: number) => { requestAnimationFrame(loop); if (!hidden) g.frame(t); };
   requestAnimationFrame(loop);
   document.addEventListener('visibilitychange', () => { hidden = document.hidden; g.sound.suspend(hidden); if (hidden && g.screen === 'flight' && g.loading >= 1 && !g.pilot.on) g.go('pause'); });
-  document.getElementById('view')!.addEventListener('webglcontextlost', () => stop('The graphics card stopped', 'Reload the page to continue. If this happens often, choose a lower picture quality in the settings.'));
-  // for testing from the console
-  Object.assign(window, { game: g, missions: MISSIONS });
+  document.getElementById('view')!.addEventListener('webglcontextlost', () => stop('The graphics card stopped', 'Start again to continue. If this happens often, choose a lower picture quality in the settings.'));
+  // the back button of a phone; false means that there is nothing left to close
+  const goBack = () => {
+    if (g.screen === 'title') return false;
+    if (g.screen === 'lost' || g.screen === 'won') g.toTitle();
+    else if (g.screen === 'flight' && g.panel) { g.panel = null; g.refresh(); }
+    else if (g.screen === 'flight' && g.view === 'scope') g.useScope(false);
+    else g.act('menu');
+    return true;
+  };
+  // `game` and `missions` are for testing from the console
+  Object.assign(window, { game: g, missions: MISSIONS, goBack });
 } catch (e) {
   console.error(e);
   stop('This browser cannot show the game', 'It needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings.');

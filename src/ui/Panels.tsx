@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { TOUCH } from '../core/device.ts';
 import { clamp } from '../core/constants.ts';
 import { distance, duration } from '../core/format.ts';
 import { dateFromSeconds, formatDate, secondsFromDate } from '../core/time.ts';
@@ -93,6 +94,6 @@ export function ScopeView({ g }: { g: Game }) {
       {behind && <p class="hint warn">{behind} is in the way from here.{S.widen > 1 ? ` This is the view from beside it.` : ''}</p>}
       <button onClick={() => { g.useScope(false); g.flyTo(T); }}>Fly there</button>
     </aside>
-    <p class="scopehelp">Scroll to zoom, drag to look around, <Key a="next" /> for the next target</p>
+    <p class="scopehelp">{TOUCH ? 'Spread two fingers to zoom, drag to look around' : <>Scroll to zoom, drag to look around, <Key a="next" /> for the next target</>}</p>
   </>;
 }

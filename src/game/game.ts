@@ -1,3 +1,4 @@
+import { MEMORY, TOUCH } from '../core/device.ts';
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { C, DEG, clamp, ease, lerp } from '../core/constants.ts';
 import { dateFromSeconds, secondsFromDate } from '../core/time.ts';
@@ -8,7 +9,7 @@ import { Autopilot, PHASE_TEXT, bodyTarget, fixedOrbit, movingOrbit, siteTarget,
 import { siteById } from '../flight/places.ts';
 import { LEVELS, SHIP_REST, Ship, isLight, type Commands, type Hold, type LightMode, type Mode } from '../flight/ship.ts';
 import { Rocks } from '../render/rocks.ts';
-import { QUALITY, WorldView, type CameraState } from '../render/world.ts';
+import { PHONE_QUALITY, QUALITY, WorldView, type CameraState } from '../render/world.ts';
 import { EYE } from '../ship/cockpit.ts';
 import { ShipModel } from '../ship/model.ts';
 import { WorkerPool } from '../terrain/pool.ts';
@@ -38,7 +39,8 @@ const a = new Vector3(), b = new Vector3(), m = new Matrix4(), q = new Quaternio
 const facing = (f: Vector3, up: Vector3, out = new Quaternion()) => out.setFromRotationMatrix(m.lookAt(new Vector3(), f, up));
 
 /** Shared graphics chips and small computers start one step lower. */
-function guessQuality(cores: number): 'medium' | 'high' {
+function guessQuality(cores: number): 'low' | 'medium' | 'high' {
+  if (TOUCH) return MEMORY >= 8 && cores >= 8 ? 'medium' : 'low';
   const gl = document.createElement('canvas').getContext('webgl2'), info = gl?.getExtension('WEBGL_debug_renderer_info');
   const chip = gl && info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
@@ -90,8 +92,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, overlay: HTMLCanvasElement) {
     this.overlay = overlay;
     const cores = navigator.hardwareConcurrency || 4, S = this.settings;
-    const quality = QUALITY[S.quality === 'auto' ? guessQuality(cores) : S.quality];
-    this.pool = new WorkerPool('ground.js', clamp(cores - 2, 2, 6));
+    const quality = (TOUCH ? PHONE_QUALITY : QUALITY)[S.quality === 'auto' ? guessQuality(cores) : S.quality];
+    this.pool = new WorkerPool('ground.js', clamp(cores - 2, 2, TOUCH ? 3 : 6));
     this.world = new WorldView(canvas, this.pool, quality);
     this.world.onlineEarth = S.onlineEarth;
     this.world.stars.showLines(S.constellations);
@@ -284,7 +286,7 @@ export class Game {
       case 'land': if (refuse(this.pilot.landHere())) this.say('Landing here.'); break;
       case 'autopilot':
         if (this.pilot.on) { this.pilotOff(); break; }
-        if (!this.target) { this.say(`Choose a target first: press ${label('map')}.`, 'warn'); this.sound.bad(); break; }
+        if (!this.target) { this.say(TOUCH ? 'Choose a target first: open the map.' : `Choose a target first: press ${label('map')}.`, 'warn'); this.sound.bad(); break; }
         this.flyTo(this.target); break;
       case 'hold': { const list = this.target ? HOLDS : HOLDS.filter(h => h !== 'target'); s.hold = list[(list.indexOf(s.hold) + 1) % list.length]; this.say(`Nose: ${HOLD_NAME[s.hold].toLowerCase()}.`); this.sound.click(); break; }
       case 'view': { const list: View[] = ['chase', 'cockpit', 'nose']; this.useScope(false); this.view = list[(list.indexOf(this.view) + 1) % 3]; this.head.yaw = this.head.pitch = 0; this.zoom = 1; this.snap = 1; this.sound.click(); break; }
@@ -306,7 +308,7 @@ export class Game {
     if (no) { this.say(no, 'warn'); this.sound.bad(); this.refresh(); return; }
     this.sound.click();
     if (isLight(m)) this.lastLight = m;
-    const top = m === 'cruise' ? 10 : m === 'fast' ? 100 : 1000, go = `Raise the level and hold ${label('faster')}.`;
+    const top = m === 'cruise' ? 10 : m === 'fast' ? 100 : 1000, go = `Raise the level and hold ${TOUCH ? 'Speed up' : label('faster')}.`;
     this.say(isLight(m) ? `${MODE_NAME[m]}: up to ${top} times the speed of light. ${go}` : m === 'hover' ? 'Hover: the computer holds you up.' : isLight(was) && !inside ? `Light drive off. You are in orbit around ${s.body.name}.` : 'Main engines: you fly by momentum now.');
     this.refresh();
   }
@@ -400,7 +402,7 @@ export class Game {
     const I = this.input, inv = this.settings.invertPitch ? -1 : 1, p = I.pad(), T = I.touch;
     const c: Commands = {
       pitch: clamp((I.axis('noseDown', 'noseUp') + T.pitch + (p ? p.y : 0)) * inv, -1, 1), yaw: clamp(I.axis('yawLeft', 'yawRight') + I.axis('turnLeft', 'turnRight') + T.yaw + (p ? p.x : 0), -1, 1), roll: clamp(I.axis('rollLeft', 'rollRight') + (p ? (p.rb ? 1 : 0) - (p.lb ? 1 : 0) : 0), -1, 1),
-      lift: clamp(I.axis('down', 'up') + T.up + (p ? -p.ry : 0), -1, 1), side: clamp(I.axis('slideLeft', 'slideRight') + (p ? p.rx : 0), -1, 1), throttle: clamp(I.axis('slower', 'faster') + T.faster + (p ? p.rt - p.lt : 0), -1, 1), boost: I.held('boost') || T.boost, brake: I.held('cut'),
+      lift: clamp(I.axis('down', 'up') + (p ? -p.ry : 0), -1, 1), side: clamp(I.axis('slideLeft', 'slideRight') + (p ? p.rx : 0), -1, 1), throttle: clamp(I.axis('slower', 'faster') + (p ? p.rt - p.lt : 0), -1, 1), boost: I.held('boost'), brake: I.held('cut'),
     };
     return c;
   }

@@ -32,7 +32,7 @@ export function underSun(g: Game, i: number): [number, number] {
 
 /** A flat map of one world. Drag to move, scroll to zoom, click to choose a place. */
 export function PlanetMap({ g, body, spot, onSpot }: { g: Game; body: number; spot: Spot | null; onSpot: (s: Spot, site?: Site) => void }) {
-  const ref = useRef<HTMLCanvasElement>(null), view = useRef({ lon: 0, lat: 0, zoom: 1 }), hold = useRef<{ x: number; y: number; moved: boolean } | null>(null), now = useRef(spot);
+  const ref = useRef<HTMLCanvasElement>(null), view = useRef({ lon: 0, lat: 0, zoom: 1 }), hold = useRef<{ x: number; y: number; moved: boolean } | null>(null), fingers = useRef(new Map<number, { x: number; y: number }>()), now = useRef(spot);
   now.current = spot;
   const B = BODIES[body], sites = SITES.filter(s => s.body === B.id && s.id !== 'eclipse');
   const scale = (c: HTMLCanvasElement) => Math.min(c.clientWidth / 360, c.clientHeight / 180) * view.current.zoom;
@@ -88,18 +88,30 @@ export function PlanetMap({ g, body, spot, onSpot }: { g: Game; body: number; sp
     draw();
     return () => { gone = true; cancelAnimationFrame(id); };
   }, [body]);
-  const where = (e: MouseEvent): Spot => { const c = ref.current!, r = c.getBoundingClientRect(), s = scale(c), V = view.current; return { lat: V.lat + (r.height / 2 - (e.clientY - r.top)) / s, lon: ((V.lon + (e.clientX - r.left - r.width / 2) / s + 540) % 360) - 180 }; };
+  const where = (e: { clientX: number; clientY: number }): Spot => { const c = ref.current!, r = c.getBoundingClientRect(), s = scale(c), V = view.current; return { lat: V.lat + (r.height / 2 - (e.clientY - r.top)) / s, lon: ((V.lon + (e.clientX - r.left - r.width / 2) / s + 540) % 360) - 180 }; };
+  const zoom = (k: number, clientX: number, clientY: number) => { const V = view.current, p = { clientX, clientY }, a = where(p); V.zoom = clamp(V.zoom * k, 1, 60); const b = where(p); V.lon += a.lon - b.lon; V.lat += a.lat - b.lat; tidy(ref.current!); };
   return <canvas ref={ref} class="flat" aria-label={`Map of ${B.name}`}
-    onPointerDown={e => { hold.current = { x: e.clientX, y: e.clientY, moved: false }; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
-    onPointerMove={e => { const h = hold.current; if (!h) return; const dx = e.clientX - h.x, dy = e.clientY - h.y; if (!h.moved && Math.hypot(dx, dy) < 5) return; h.moved = true; h.x = e.clientX; h.y = e.clientY; const c = ref.current!, s = scale(c); view.current.lon -= dx / s; view.current.lat += dy / s; tidy(c); }}
+    onPointerDown={e => { fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (fingers.current.size > 1) { hold.current = { x: 0, y: 0, moved: true }; } else hold.current = { x: e.clientX, y: e.clientY, moved: false }; (e.currentTarget as Element).setPointerCapture(e.pointerId); }}
+    onPointerMove={e => {
+      const F = fingers.current, f = F.get(e.pointerId), other = [...F.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      if (f && other) { // two fingers: zoom around the point between them
+        const was = Math.hypot(f.x - other.x, f.y - other.y), is = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        zoom(is / Math.max(was, 1), (e.clientX + other.x) / 2, (e.clientY + other.y) / 2);
+        f.x = e.clientX; f.y = e.clientY;
+        return;
+      }
+      const h = hold.current; if (!h) return; const dx = e.clientX - h.x, dy = e.clientY - h.y; if (!h.moved && Math.hypot(dx, dy) < 5) return; h.moved = true; h.x = e.clientX; h.y = e.clientY; const c = ref.current!, s = scale(c); view.current.lon -= dx / s; view.current.lat += dy / s; tidy(c); }}
     onPointerUp={e => {
-      const h = hold.current; hold.current = null;
+      const h = hold.current; fingers.current.delete(e.pointerId);
+      if (fingers.current.size) { const [r] = fingers.current.values(); hold.current = { ...r, moved: true }; return; }
+      hold.current = null;
       if (!h || h.moved) return;
       const p = where(e), s = scale(ref.current!);
       if (Math.abs(p.lat) > 90) return;
       const near = sites.map(x => ({ x, d: Math.hypot(x.lat - p.lat, x.lon - p.lon) * s })).sort((a, b) => a.d - b.d)[0];
       if (near && near.d < 12) onSpot({ lat: near.x.lat, lon: near.x.lon }, near.x); else onSpot({ lat: +p.lat.toFixed(4), lon: +p.lon.toFixed(4) });
     }}
-    onWheel={e => { e.preventDefault(); const c = ref.current!, V = view.current, a = where(e); V.zoom = clamp(V.zoom * Math.pow(0.84, Math.sign(e.deltaY)), 1, 60); const b = where(e); V.lon += a.lon - b.lon; V.lat += a.lat - b.lat; tidy(c); }} />;
+    onPointerCancel={e => { fingers.current.delete(e.pointerId); hold.current = null; }}
+    onWheel={e => { e.preventDefault(); zoom(Math.pow(0.84, Math.sign(e.deltaY)), e.clientX, e.clientY); }} />;
 }
 export const spotName = (s: Spot) => latLon(s.lat, s.lon);

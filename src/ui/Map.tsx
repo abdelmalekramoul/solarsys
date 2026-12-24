@@ -6,6 +6,7 @@ import { bodyTarget, siteTarget, type Target } from '../flight/autopilot.ts';
 import { SITES, type Site } from '../flight/places.ts';
 import { EARTH } from '../world/places.ts';
 import type { Game } from '../game/game.ts';
+import { TOUCH } from '../core/device.ts';
 import { isOpen } from '../astro/inside.ts';
 import { useGame } from './Hud.tsx';
 import { PlanetMap, spotName, underSun, type Spot } from './PlanetMap.tsx';
@@ -75,7 +76,7 @@ export function MapScreen({ g }: { g: Game }) {
     <div class="chart">
       <div class="tabs"><button class={`small${!flat && center === 'sun' ? ' on' : ''}`} onClick={() => { setFlat(false); setCenter('sun'); }}>Solar System</button>{family !== 'sun' && kids(family).length > 0 && <button class={`small${!flat && center === family ? ' on' : ''}`} onClick={() => { setFlat(false); setCenter(family); }}>{BODIES[BODY_INDEX[family]].name} and moons</button>}<button class={`small${flat ? ' on' : ''}`} onClick={() => setFlat(true)}>Map of {B.kind === 'star' ? 'the Sun' : B.name}</button></div>
       {flat ? <PlanetMap key={B.id} g={g} body={i} spot={spot} onSpot={onSpot} /> : <canvas key="space" ref={ref} onClick={e => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, s = spots.current.map(q => ({ q, d: Math.hypot(q.x - mx, q.y - my) - q.r })).sort((a, b) => a.d - b.d)[0]; if (s && s.d < 24) choose(s.q.i); }} />}
-      {flat && <p class="hint">Click anywhere to choose a place. Scroll to zoom, drag to move. The dark part is in night now.</p>}
+      {flat && <p class="hint">{TOUCH ? 'Tap anywhere to choose a place. Spread two fingers to zoom, drag to move.' : 'Click anywhere to choose a place. Scroll to zoom, drag to move.'} The dark part is in night now.</p>}
     </div>
     <div class="about">
       <h2>{pick.name}</h2>

@@ -7,6 +7,7 @@ import { latLonFromDir } from '../astro/ephemeris.ts';
 import { BODIES } from '../astro/bodies.ts';
 import { ENGINES, HOLD_NAME, LEVELS, MODE_NAME, type Game } from '../game/game.ts';
 import { label, type Action } from '../game/input.ts';
+import { TOUCH } from '../core/device.ts';
 import { isOpen } from '../astro/inside.ts';
 import type { Mode } from '../flight/ship.ts';
 import { Clock, OrbitPanel, ScopeView, TimePanel } from './Panels.tsx';
@@ -20,10 +21,11 @@ export function useGame(g: Game, hz = 0) {
     return () => { off(); clearInterval(id); };
   }, [g, hz]);
 }
-export const Key = ({ a }: { a: Action | string }) => <kbd>{a.length === 1 || a === 'Esc' ? a : label(a as Action)}</kbd>;
+export const Key = ({ a }: { a: Action | string }) => TOUCH ? null : <kbd>{a.length === 1 || a === 'Esc' ? a : label(a as Action)}</kbd>;
 
 const heat = (k: number) => (k < 1e6 ? `${Math.round(k - 273).toLocaleString('en')} °C` : `${(k / 1e6).toFixed(1)} million °C`);
 const pressing = (b: number) => (b < 1000 ? `${b < 10 ? b.toFixed(1) : Math.round(b)} bar` : b < 1e6 ? `${Math.round(b).toLocaleString('en')} bar` : b < 1e9 ? `${(b / 1e6).toFixed(1)} million bar` : `${(b / 1e9).toFixed(0)} billion bar`);
+const MODE_SHORT: Record<Mode, string> = { hover: 'Hover', main: 'Main', cruise: 'Light', fast: 'Faster', super: 'Super' };
 const limitText = (m: Mode, v: number) => (m === 'main' ? `${v} m/s²` : speed(v));
 const p = new Vector3();
 
@@ -43,11 +45,12 @@ export function Hud({ g }: { g: Game }) {
   const inside = g.view === 'cockpit', pitch = Math.asin(clamp(s.forward.dot(A.up), -1, 1)) / DEG;
   return <div class={`hud${inside ? ' inside' : ''}`}>
     <section class={`where${D ? ' deep' : ''}`}>
-      {M && step ? <><h2>{M.title}</h2><p class="goal">{step.text}</p>{step.hint && <p class="hint">{step.hint}</p>}{step.keys && <p class="keys">{step.keys.map(k => <Key a={k} />)}</p>}<div class="steps">{M.steps.map((_, i) => <i class={i < g.step ? 'done' : i === g.step ? 'now' : ''} />)}</div></>
+      {M && step ? <><h2>{M.title}</h2><p class="goal">{step.text}</p>{step.hint && <p class="hint">{(TOUCH && step.tap) || step.hint}</p>}{step.keys && !TOUCH && <p class="keys">{step.keys.map(k => <Key a={k} />)}</p>}<div class="steps">{M.steps.map((_, i) => <i class={i < g.step ? 'done' : i === g.step ? 'now' : ''} />)}</div></>
         : <><h2>{s.body.name}</h2><p class="hint">{D ? '' : s.body.kind !== 'star' && (s.keep?.fixed || A.alt < s.body.radius * 3) ? latLon(lat, lon) : 'Open space'}</p>{D && <><p class="goal">{D.layer}</p><p class="hint">{heat(D.kelvin)} outside, {pressing(D.bar)}</p><p class="hint">{distance(A.inside * s.body.radius)} to the centre</p></>}</>}
     </section>
     {T && !(s.keep && T.kind === 'orbit') && <section class="target"><h2>{T.name}</h2><p>{distance(Math.max(0, far))}{Number.isFinite(eta) && eta < 3e7 && !s.landed ? <span> · {duration(eta)}</span> : null}</p><button class="small" onClick={() => g.act('autopilot')}>{g.pilot.on ? 'Take control' : 'Fly there'} <Key a="autopilot" /></button></section>}
     <div class="says" aria-live="polite">{fresh.map(m => <p class={m.kind} key={m.at + m.text}>{m.text}</p>)}</div>
+    <div class={TOUCH ? 'dash' : ''}>
     {!inside && <section class="speed">
       <b>{speed(v)}</b><small>{unit}</small>
       <div class="gauge" title="Throttle"><i class={s.fx.boost ? 'boost' : ''} style={{ width: `${(s.fx.boost ? 1 : th) * 100}%` }} /></div>
@@ -64,10 +67,11 @@ export function Hud({ g }: { g: Game }) {
     <section class="modes">
       <div class="level"><button onClick={() => g.act('levelDown')} aria-label="Lower level">−</button><span>Level <b>{lv}</b> of {top}<small>up to {limitText(s.mode, LEVELS[s.mode][lv - 1])}</small></span><button onClick={() => g.act('levelUp')} aria-label="Higher level">+</button></div>
       <div class="pick">
-        {ENGINES.map((m, i) => <button class={s.mode === m ? 'on' : ''} onClick={() => g.engine(m)}>{MODE_NAME[m]}<Key a={String(i + 1)} /></button>)}
+        {ENGINES.map((m, i) => <button class={s.mode === m ? 'on' : ''} onClick={() => g.engine(m)}>{TOUCH ? MODE_SHORT[m] : MODE_NAME[m]}<Key a={String(i + 1)} /></button>)}
       </div>
       <p>{[s.keep ? `Auto orbit, ${s.keep.fixed ? 'fixed above one place' : 'moving'}` : '', g.pilot.on ? `Autopilot: ${g.pilotText.toLowerCase()}` : s.hold !== 'steady' && s.mode === 'main' ? `Nose ${HOLD_NAME[s.hold].toLowerCase()}` : '', cruise && s.limitedBy ? `slowed down near ${s.limitedBy}` : '', s.gearDown ? 'wheels down' : ''].filter(Boolean).join(' · ')}</p>
     </section>
+    </div>
     <Clock g={g} />
     {g.panel === 'time' && <TimePanel g={g} />}{g.panel === 'orbit' && <OrbitPanel g={g} />}
     <nav class="corner"><IconButton onClick={() => g.act('map')} k="map">Map</IconButton><IconButton onClick={() => g.act('scope')} k="scope">Telescope</IconButton><IconButton onClick={() => g.act('orbit')} k="orbit">Orbit</IconButton><IconButton onClick={() => g.act('view')} k="view">View</IconButton><IconButton onClick={() => g.act('menu')} k="Esc">Menu</IconButton></nav>
@@ -76,13 +80,28 @@ export function Hud({ g }: { g: Game }) {
 }
 const IconButton = ({ onClick, k, children }: { onClick: () => void; k: string; children: ComponentChildren }) => <button class="small" onClick={onClick}>{children} <Key a={k} /></button>;
 
-/** Thumb controls for phones and tablets. */
+/** A button that works like a key: it acts for as long as you hold it. */
+const Hold = ({ g, a, children }: { g: Game; a: Action; children: ComponentChildren }) => <button onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); g.input.press(a, true); }} onPointerUp={() => g.input.press(a, false)} onPointerCancel={() => g.input.press(a, false)}>{children}</button>;
+
+/** Thumb controls for phones and tablets: a stick for the nose, and buttons that work like the keys. */
 function Touch({ g }: { g: Game }) {
-  if (!matchMedia('(pointer: coarse)').matches) return null;
-  const T = g.input.touch, hold = (on: () => void, off: () => void) => ({ onPointerDown: (e: PointerEvent) => { (e.currentTarget as Element).setPointerCapture(e.pointerId); g.sound.start(); on(); }, onPointerUp: off, onPointerCancel: off });
-  const stick = (e: PointerEvent) => { const r = (e.currentTarget as Element).getBoundingClientRect(); T.yaw = clamp(((e.clientX - r.left) / r.width) * 2 - 1, -1, 1); T.pitch = clamp(((e.clientY - r.top) / r.height) * 2 - 1, -1, 1); };
-  return <div class="touch">
-    <div class="stick" onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); stick(e); }} onPointerMove={e => { if (e.pressure > 0 || e.buttons) stick(e); }} onPointerUp={() => { T.yaw = T.pitch = 0; }} onPointerCancel={() => { T.yaw = T.pitch = 0; }}><i /></div>
-    <div class="pads"><button {...hold(() => { T.up = 1; }, () => { T.up = 0; })}>Up</button><button {...hold(() => { T.faster = 1; }, () => { T.faster = 0; })}>Faster</button><button {...hold(() => { T.up = -1; }, () => { T.up = 0; })}>Down</button><button {...hold(() => { T.faster = -1; }, () => { T.faster = 0; })}>Slower</button><button onClick={() => g.act('cut')}>Stop</button><button onClick={() => g.act('land')}>Land</button></div>
-  </div>;
+  if (!TOUCH) return null;
+  const T = g.input.touch, s = g.ship;
+  const soft = (v: number) => { const k = clamp((Math.abs(v) - 0.1) / 0.8, 0, 1); return Math.sign(v) * k * (0.35 + 0.65 * k); };
+  const move = (e: PointerEvent, on: boolean) => {
+    const el = e.currentTarget as HTMLElement, r = el.getBoundingClientRect(), x = on ? ((e.clientX - r.left) / r.width) * 2 - 1 : 0, y = on ? ((e.clientY - r.top) / r.height) * 2 - 1 : 0, far = Math.max(1, Math.hypot(x, y));
+    T.yaw = soft(x / far); T.pitch = soft(y / far);
+    (el.firstElementChild as HTMLElement).style.transform = `translate(${(x / far) * r.width * 0.33}px, ${(y / far) * r.height * 0.33}px)`;
+  };
+  return <>
+    <div class="left">
+      <div class="pads two">{s.mate ? <><Hold g={g} a="slideLeft">Slide left</Hold><Hold g={g} a="slideRight">Slide right</Hold></> : <><Hold g={g} a="rollLeft">Roll left</Hold><Hold g={g} a="rollRight">Roll right</Hold></>}</div>
+      <div class="stick" onPointerDown={e => { (e.currentTarget as Element).setPointerCapture(e.pointerId); move(e, true); }} onPointerMove={e => { if ((e.currentTarget as Element).hasPointerCapture(e.pointerId)) move(e, true); }} onPointerUp={e => move(e, false)} onPointerCancel={e => move(e, false)}><i /></div>
+    </div>
+    <div class="pads right">
+      <button onClick={() => g.act('hold')}>Nose</button><button onClick={() => g.act('gear')}>Wheels</button><button onClick={() => g.act('land')}>Land</button>
+      <Hold g={g} a="up">Up</Hold><Hold g={g} a="faster">Speed up</Hold><Hold g={g} a="boost">Boost</Hold>
+      <Hold g={g} a="down">Down</Hold><Hold g={g} a="slower">Slow down</Hold><Hold g={g} a="cut">Stop</Hold>
+    </div>
+  </>;
 }

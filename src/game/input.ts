@@ -19,8 +19,9 @@ export const label = (a: Action) => labels.get(KEYS[a]) ?? KEYS[a].replace('Key'
 
 export class Input {
   private down = new Set<string>();
-  /** On-screen stick and buttons add to these. */
-  readonly touch = { pitch: 0, yaw: 0, up: 0, faster: 0, boost: false };
+  /** The stick on a touch screen. */
+  readonly touch = { pitch: 0, yaw: 0 };
+  private fingers = new Map<number, { x: number; y: number }>();
   readonly look = { x: 0, y: 0, zoom: 0, dragging: false };
   onAction: (a: Action | 'levelUp' | 'levelDown' | 'menu' | `level${number}`) => void = () => {};
   enabled = false;
@@ -46,13 +47,33 @@ export class Input {
     addEventListener('keyup', e => this.down.delete(e.code === 'ShiftRight' ? 'ShiftLeft' : e.code));
     addEventListener('blur', () => this.clear());
     canvas.addEventListener('contextmenu', e => e.preventDefault());
-    canvas.addEventListener('pointerdown', e => { this.look.dragging = true; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointerup', () => { this.look.dragging = false; });
-    canvas.addEventListener('pointercancel', () => { this.look.dragging = false; });
-    canvas.addEventListener('pointermove', e => { if (this.look.dragging) { this.look.x += e.movementX; this.look.y += e.movementY; } });
+    // one finger or the mouse looks around, two fingers move closer or away
+    const F = this.fingers, lift = (e: PointerEvent) => { F.delete(e.pointerId); this.look.dragging = F.size > 0; };
+    canvas.addEventListener('pointerdown', e => { F.set(e.pointerId, { x: e.clientX, y: e.clientY }); this.look.dragging = true; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerup', lift);
+    canvas.addEventListener('pointercancel', lift);
+    canvas.addEventListener('pointermove', e => {
+      const f = F.get(e.pointerId);
+      if (!f) return;
+      const dx = e.clientX - f.x, dy = e.clientY - f.y, other = [...F.entries()].find(([id]) => id !== e.pointerId)?.[1];
+      if (other) {
+        const was = Math.hypot(f.x - other.x, f.y - other.y), is = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+        if (was > 20 && is > 20) this.look.zoom -= Math.log(is / was) * 6;
+      }
+      this.look.x += dx / F.size; this.look.y += dy / F.size;
+      f.x = e.clientX; f.y = e.clientY;
+    });
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.look.zoom += Math.sign(e.deltaY); }, { passive: false });
   }
-  clear() { this.down.clear(); }
+  clear() { this.down.clear(); this.touch.pitch = this.touch.yaw = 0; }
+  /** A button on the screen that works like a key. */
+  press(a: Action, on: boolean) {
+    const k = KEYS[a];
+    if (!on) { this.down.delete(k); return; }
+    if (!this.enabled || this.down.has(k)) return;
+    this.down.add(k);
+    this.onAction(a);
+  }
   held(a: Action) { return this.enabled && this.down.has(KEYS[a]); }
   axis(minus: Action, plus: Action) { return (this.held(plus) ? 1 : 0) - (this.held(minus) ? 1 : 0); }
 

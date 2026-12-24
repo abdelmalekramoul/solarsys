@@ -24,6 +24,13 @@ export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
   high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192, storms: 1 },
   ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192, storms: 1.3 },
 };
+/** The same four choices for phones, which have slower graphics and share their memory with it. */
+export const PHONE_QUALITY: typeof QUALITY = {
+  low: { scale: 0.62, samples: 2, detail: 1.4, shadow: 1024, steps: 7, maps: 2048, storms: 0.35 },
+  medium: { scale: 0.8, samples: 2, detail: 1.8, shadow: 1024, steps: 9, maps: 2048, storms: 0.5 },
+  high: { scale: 1, samples: 2, detail: 2.3, shadow: 1536, steps: 11, maps: 4096, storms: 0.75 },
+  ultra: { scale: 1.2, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 4096, storms: 1 },
+};
 
 /** Survey patches that come with their own photograph. */
 const PHOTOS = new Set(['p_taurus', 'p_apollo17', 'p_tranquility', 'p_hadley', 'p_tycho', 'p_copernicus', 'p_jezero']);

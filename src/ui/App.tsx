@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { TOUCH } from '../core/device.ts';
 import { BODIES } from '../astro/bodies.ts';
 import { SITES } from '../flight/places.ts';
 import type { Game } from '../game/game.ts';
@@ -75,7 +76,15 @@ const GROUPS: [string, [Action[] | string[], string][]][] = [
   ['Flying', [[['1', '2'], 'Hover, main engines'], [['3', '4', '5'], 'Light drive, faster light drive, super light drive: up to 10, 100 and 1000 times the speed of light'], [['cruise'], 'Light drive on or off'], [['orbit'], 'Auto orbit: moving, or fixed above one place'], [['hold'], 'Hold the nose along your path, against it, or at the target'], [['land'], 'Land here by autopilot'], [['autopilot'], 'Fly to the target by autopilot'], [['gear'], 'Wheels']]],
   ['Looking around', [[['view'], 'Outside, cockpit, nose'], [['scope'], 'Telescope'], [['map'], 'Maps, targets and quick go'], [['next'], 'Next target'], [['warpDown', 'warpUp'], 'Slower or faster time, and backwards'], [['pauseTime'], 'Stop time'], [['Esc'], 'Menu']]],
 ];
+const THUMBS: [string, [string, string][]][] = [
+  ['Steering', [['Stick', 'Turn left and right. Push up for nose down, pull down for nose up. Settings can swap this'], ['Up, Down', 'Hold to rise and descend'], ['Roll', 'Hold to roll. Next to the station these buttons slide the ship']]],
+  ['Speed', [['Speed up, Slow down', 'Hold for more or less throttle, inside your level'], ['+ and −', 'Next or previous level: this changes your top speed'], ['Boost', 'Hold for 150% of the level. It never runs out'], ['Stop', 'Cut the engines and stop']]],
+  ['Engines', [['Hover, Main', 'Hover near the ground, main engines for space'], ['Light', 'Light drive, up to 10 times the speed of light'], ['Faster', 'Faster light drive, up to 100 times'], ['Super', 'Super light drive, up to 1000 times']]],
+  ['Autopilot', [['Fly there', 'Fly to the target'], ['Land', 'Land here'], ['Nose', 'Hold the nose along your path, against it, or at the target'], ['Orbit', 'Auto orbit: moving, or fixed above one place']]],
+  ['Looking around', [['One finger', 'Drag to look around'], ['Two fingers', 'Spread to move closer or to zoom'], ['View', 'Outside, cockpit, nose'], ['Back', 'Menu']]],
+];
 function Controls({ g }: { g: Game }) {
+  if (TOUCH) return <Sheet g={g} title="Controls" wide><p class="lead">Fly with both thumbs. A Bluetooth game controller or keyboard works too.</p><div class="columns">{THUMBS.map(([t, rows]) => <section><h3>{t}</h3><dl class="controls">{rows.map(([k, d]) => <><dt>{k}</dt><dd>{d}</dd></>)}</dl></section>)}</div></Sheet>;
   return <Sheet g={g} title="Controls" wide><p class="lead">Drag to look around. Scroll to move the camera, or to look closer from inside. A game controller works too.</p><div class="columns">{GROUPS.map(([t, rows]) => <section><h3>{t}</h3><dl class="controls">{rows.map(([k, d]) => <><dt>{k.map(a => <Key a={a} />)}</dt><dd>{d}</dd></>)}</dl></section>)}</div></Sheet>;
 }
 
@@ -83,7 +92,7 @@ function SettingsScreen({ g }: { g: Game }) {
   const S = g.settings, [reload, setReload] = useState(false), set = <K extends keyof Settings>(k: K, v: Settings[K], again = false) => { S[k] = v; g.applySettings(); if (again) setReload(true); };
   const Check = ({ k, children, note, again }: { k: keyof Settings; children: ComponentChildren; note?: string; again?: boolean }) => <label class="check"><input type="checkbox" checked={S[k] as boolean} onChange={e => set(k, e.currentTarget.checked as never, again)} /><span>{children}{note && <small>{note}</small>}</span></label>;
   return <Sheet g={g} title="Settings">
-    <label class="field">Picture quality<select value={S.quality} onChange={e => set('quality', e.currentTarget.value as Settings['quality'], true)}><option value="auto">Automatic</option><option value="low">Low, for old computers</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra, for strong graphics cards</option></select></label>
+    <label class="field">Picture quality<select value={S.quality} onChange={e => set('quality', e.currentTarget.value as Settings['quality'], true)}><option value="auto">Automatic</option><option value="low">{TOUCH ? 'Low, saves battery' : 'Low, for old computers'}</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">{TOUCH ? 'Ultra, for the fastest phones' : 'Ultra, for strong graphics cards'}</option></select></label>
     <label class="field">Sound volume<input type="range" min="0" max="1" step="0.05" value={S.volume} onInput={e => set('volume', +e.currentTarget.value)} /></label>
     <label class="field">Field of view: {S.fov}°<input type="range" min="40" max="85" step="1" value={S.fov} onInput={e => set('fov', +e.currentTarget.value)} /></label>
     <Check k="music">Music</Check>
