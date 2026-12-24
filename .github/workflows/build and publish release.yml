@@ -45,6 +45,17 @@ jobs:
           path: solarsys-native-*.apk
           compression-level: 0
 
+  physics:
+    name: check the flight physics
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and run the checks
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build libegl-dev libgles-dev libwebp-dev zlib1g-dev > /dev/null
+          cmake -S cpp -B build -G Ninja && ninja -C build physics && build/physics
+
   try:
     name: open it on a virtual phone
     needs: build

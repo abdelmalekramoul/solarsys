@@ -62,7 +62,7 @@ struct Speaker {
 struct Screen {
   EGLDisplay d = EGL_NO_DISPLAY; EGLConfig config; EGLContext c = EGL_NO_CONTEXT; EGLSurface s = EGL_NO_SURFACE; int w = 0, h = 0;
   bool open(ANativeWindow* win, bool& fresh) { // fresh: the graphics have to be built
-    fresh = false; if (d == EGL_NO_DISPLAY) { d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, nullptr, nullptr); const EGLint want[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE}; EGLint n = 0; if (!eglChooseConfig(d, want, &config, 1, &n) || !n) return false; }
+    fresh = false; if (d == EGL_NO_DISPLAY) { d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, nullptr, nullptr); const EGLint want[] = {EGL_RENDERABLE_TYPE, 0x40 /* OpenGL ES 3 */, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE}; EGLint n = 0; if (!eglChooseConfig(d, want, &config, 1, &n) || !n) return false; }
     s = eglCreateWindowSurface(d, config, win, nullptr); if (s == EGL_NO_SURFACE) return false; if (c == EGL_NO_CONTEXT) make(fresh); if (!eglMakeCurrent(d, s, s, c)) { eglDestroyContext(d, c); make(fresh); if (!eglMakeCurrent(d, s, s, c)) return false; } eglSwapInterval(d, 1); size(); return true;
   }
   void make(bool& fresh) { const EGLint a[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; c = eglCreateContext(d, config, EGL_NO_CONTEXT, a); fresh = true; }
