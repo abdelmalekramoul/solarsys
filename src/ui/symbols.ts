@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 import { DEG, clamp } from '../core/constants.ts';
 import { distance } from '../core/format.ts';
-import { STARS } from '../astro/stars.ts';
+import { SIGHTS } from '../astro/deep.ts';
+import { LIGHT_YEAR, STARS } from '../astro/stars.ts';
 import { targetRadius } from '../flight/autopilot.ts';
 import type { Game } from '../game/game.ts';
 
@@ -25,7 +26,25 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
   const taken: number[][] = [[0, 0, 300, 80], [w - 540, 0, 540, 60], [0, h - 120, 320, 120], [w - 320, h - 120, 320, 120], [w / 2 - 270, h - 130, 540, 130]]; // the instruments at the edges
   const free = (l: number, t: number, ww: number, hh: number) => { if (taken.some(r => l < r[0] + r[2] && l + ww > r[0] && t < r[1] + r[3] && t + hh > r[1])) return false; taken.push([l, t, ww, hh]); return true; };
 
-  if (g.view === 'scope') { // through the telescope: only the names of the worlds in view
+  if (g.view === 'scope') { // through the telescope: only the names of what is in view
+    const S = g.scope, R = h / 2, K = S.sight, here = S.gaze!.deep.ship, spot = (dir: Vector3): [number, number] | null => { const p = S.project(dir); return p && Math.hypot(p[0], p[1]) < 0.9 ? [w / 2 + p[0] * R, h / 2 - p[1] * R] : null; };
+    x.font = '700 13px B612, sans-serif'; x.textAlign = 'center';
+    if (K) { // a ring around the chosen one, until it fills the view
+      const p = spot(S.toTarget), r = Math.max(13, (K.radius / S.far / S.half) * R * (K.shape === 'star' ? 1.25 : 1));
+      if (p && r < h * 0.3) {
+        x.strokeStyle = x.fillStyle = INK.accent; x.beginPath();
+        for (let i = 0; i < 4; i++) { const t = 0.35 + (i * Math.PI) / 2; x.moveTo(p[0] + Math.cos(t) * r, p[1] + Math.sin(t) * r); x.arc(p[0], p[1], r, t, t + 0.87); }
+        x.stroke(); x.fillText(K.name, p[0], p[1] + r + 14); free(p[0] - 70, p[1] + r + 4, 140, 20); free(p[0] - 14, p[1] - 14, 28, 28);
+      }
+    }
+    x.font = '13px B612, sans-serif'; x.fillStyle = 'rgba(236,234,228,.75)';
+    for (const o of SIGHTS) {
+      if (o === K || o.id === K?.id) continue;
+      const far = d.copy(o.at).sub(here).length(), p = spot(d.divideScalar(far)); if (!p) continue;
+      const r = (o.radius / far / LIGHT_YEAR / S.half) * R, tw = x.measureText(o.name).width; if (r > h * 0.4) continue;
+      const y = p[1] + clamp(r, 3, h * 0.2) + 14; if (y < h * 0.94 && free(p[0] - tw / 2 - 4, y - 9, tw + 8, 18)) x.fillText(o.name, p[0], y);
+    }
+    if (S.gaze!.only) { x.shadowBlur = 0; return; }
     x.font = '13px B612, sans-serif'; x.textAlign = 'center'; x.fillStyle = 'rgba(236,234,228,.82)';
     g.world.visuals.forEach(b => { const p = at(d.copy(b.rel).normalize()); if (inside(p, -20) && Math.hypot(p[0] - w / 2, p[1] - h / 2) < h * 0.43 && b.px < h * 0.09 && free(p[0] - 30, p[1] + Math.max(6, b.px) + 6, 60, 16)) x.fillText(b.def.name, p[0], p[1] + Math.max(6, b.px) + 15); });
     x.shadowBlur = 0;
@@ -120,6 +139,8 @@ export function drawSymbols(g: Game, w: number, h: number, on: boolean) {
     }
   }
   if (g.settings.constellations && !s.around.depth && s.around.density < 0.05) {
+    x.font = '11px B612, sans-serif'; x.fillStyle = 'rgba(255,176,150,.7)'; x.textAlign = 'left';
+    for (const n of SIGHTS) if (n.shape !== 'star') { const p = at(d.copy(n.at).sub(here).normalize()); if (inside(p) && free(p[0] + 6, p[1] - 7, x.measureText(n.name).width + 6, 14)) x.fillText(n.name, p[0] + 9, p[1]); }
     x.font = '11px B612, sans-serif'; x.fillStyle = 'rgba(170,196,255,.6)'; x.textAlign = 'center';
     for (const n of g.world.stars.constellations) { const p = at(n.dir); if (inside(p)) x.fillText(n.name, p[0], p[1]); }
     x.fillStyle = 'rgba(236,234,228,.55)'; x.textAlign = 'left';

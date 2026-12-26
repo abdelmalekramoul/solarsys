@@ -48,5 +48,6 @@ export function becomeStar(k: number) {
 }
 /** "the Sun", or the name of the star where the ship is. */
 export const starName = () => (homeStar ? STARS[homeStar].name : 'the Sun');
+export const SUN_RADIUS = SUN.radius;
 export const starRadius = (k: number) => SUN.radius * STARS[k].R;
 export const SUN_GM = SUN.gm;

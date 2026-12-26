@@ -99,7 +99,7 @@ export function MapScreen({ g }: { g: Game }) {
         <div class="line">{number('lat', 90)}{number('lon', 180)}</div>
         <select value={how} aria-label="Where to arrive" onChange={e => setWay(e.currentTarget.value as Way)}>{ways.map(([k, t]) => <option value={k}>{t}</option>)}</select>
         <button class="main" onClick={quick}>Go now</button></section>}
-      <div class="go"><button onClick={() => { g.go('flight'); g.flyTo(goal()); }}>Fly there</button><button onClick={() => { g.setTarget(goal()); g.go('flight'); }}>Set as target</button>{!away && <button onClick={() => { g.go('flight'); g.useScope(true, goal()); }}>Telescope</button>}</div>
+      <div class="go"><button onClick={() => { g.go('flight'); g.flyTo(goal()); }}>Fly there</button><button onClick={() => { g.setTarget(goal()); g.go('flight'); }}>Set as target</button><button onClick={() => { g.go('flight'); g.useScope(true, goal()); }}>Telescope</button></div>
       {(places.length > 0 || i === EARTH) && <><h3>Places</h3><div class="places">{i === EARTH && <button class={`row${pick.kind === 'station' ? ' on' : ''}`} onClick={() => take({ kind: 'station', body: EARTH, name: 'Meridian Station' })}>Meridian Station</button>}{places.map(s => <button class={`row${pick.name === s.name ? ' on' : ''}`} onClick={() => take(siteTarget(s))}>{s.name}</button>)}</div></>}
       <button class="close" onClick={() => g.go('flight')}>Back to the ship</button>
     </div>

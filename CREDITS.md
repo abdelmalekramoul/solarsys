@@ -12,6 +12,8 @@
 
 **Sky.** Star data: d3-celestial by Olaf Frohn, BSD 3-Clause. Distances: Hipparcos (ESA). The stars you can fly to: the lists of nearest stars on Wikipedia, which collect the measurements of Gaia, Hipparcos and RECONS. The Milky Way is generated: no picture is used.
 
+**Deep sky.** Places, distances and sizes of the nebulae, clusters and famous stars: published values collected on Wikipedia. Their clouds are generated, not photographed. The stars that appear in the telescope beyond the catalogue are made up after the real shape of the galaxy.
+
 **Positions.** Planets: approximate elements by JPL. Moon: Jean Meeus, Astronomical Algorithms. Rotation: IAU Working Group on Cartographic Coordinates.
 
 **Software and letters.** three.js (MIT), Preact (MIT), B612 typeface (SIL Open Font License 1.1).

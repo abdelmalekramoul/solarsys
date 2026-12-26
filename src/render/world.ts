@@ -3,7 +3,7 @@ import { AU, clamp, smoothstep } from '../core/constants.ts';
 import { BODIES, BODY_INDEX, type BodyDef } from '../astro/bodies.ts';
 import type { Sky } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
-import { STARS, starTint } from '../astro/stars.ts';
+import { LIGHT_YEAR, STARS, starTint } from '../astro/stars.ts';
 import { HEIGHTS } from '../terrain/heightIndex.ts';
 import type { WorkerPool } from '../terrain/pool.ts';
 import { Surface } from '../terrain/surface.ts';
@@ -14,7 +14,8 @@ import { groundMaterial, groundShared, type GroundShared } from './ground.ts';
 import { Post } from './post.ts';
 import { Shadows } from './shadows.ts';
 import { solidUniforms } from './solid.ts';
-import { Stars, brightness } from './stars.ts';
+import { Nebulae } from './nebula.ts';
+import { Stars, brightness, type Deep as DeepView } from './stars.ts';
 import { SUN_DISC, Sun } from './sun.ts';
 import { ASSETS, dataTexture, loadInto, mapTexture, pixel, setMaxMapSize, soilTexture } from './textures.ts';
 
@@ -59,6 +60,20 @@ export interface CameraState {
   fov: number;
 }
 
+/** What the telescope looks at. */
+export interface Gaze {
+  /** The world it is pointed at, or -1, with the direction and width of the view from the camera. */
+  body: number; dir: Vector3; spread: number;
+  /** Dark glass, for the surface of the Sun. */
+  filter: boolean;
+  /** The exact view, for everything beyond the Solar System. */
+  deep: DeepView;
+  /** Nothing of the Solar System is in view. */
+  only: boolean;
+  /** A star that is magnified until it shows its disc: its centre from the camera, how much of it to show, and how dark the glass is. */
+  star: { rel: Vector3; radius: number; T: number; turn: number; share: number; dark: number } | null;
+}
+
 const day = new Vector3();
 const m = new Matrix4(), v = new Vector3(), w = new Vector3(), q = new Quaternion(), color = new Color(), tint = new Color();
 
@@ -77,6 +92,7 @@ export class WorldView {
   readonly camera = new PerspectiveCamera(60, 1, 0.08, 4e13);
   readonly air = new Air();
   readonly stars: Stars;
+  private nebulae = new Nebulae();
   readonly sun: Sun;
   private deep = new Deep();
   /** The world without ground that the camera is inside of, or -1. */
@@ -101,8 +117,8 @@ export class WorldView {
   /** Gets the ground ready without drawing, so that loading is not held up by the graphics card. */
   blind = false;
   time = 0;
-  /** Set while the telescope is in use: which world it looks at and the direction and width of the view. */
-  gaze: { body: number; dir: Vector3; spread: number; stars: boolean; filter: boolean } | null = null;
+  /** Set while the telescope is in use. */
+  gaze: Gaze | null = null;
   /** The world the ship is at and its centre from the ship, for when the camera is somewhere else. */
   home: { body: number; rel: Vector3 } | null = null;
   /** Sunlight reaching the camera area, 0 to 1 per colour, after air and eclipses. */
@@ -229,11 +245,11 @@ export class WorldView {
   }
   surface(i: number) { return this.visuals[i].surface; }
 
-  resize(width: number, height: number) {
+  resize(width: number, height: number, fine = false) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const r = this.renderer;
     r.setPixelRatio(1);
-    const k = this.quality.scale * this.autoScale * (dpr > 1 ? Math.sqrt(dpr) : 1);
+    const k = Math.max(this.quality.scale, fine ? 1 : 0) * this.autoScale * (dpr > 1 ? Math.sqrt(dpr) : 1);
     const W = Math.max(64, Math.round(width * k)), H = Math.max(64, Math.round(height * k));
     if (r.domElement.width !== W || r.domElement.height !== H) r.setSize(W, H, false);
     this.camera.aspect = width / height;
@@ -317,7 +333,7 @@ export class WorldView {
     r.info.reset();
     const keep = scene.children.filter(c => c.userData.keep);
     scene.children.length = 0;
-    scene.children.push(this.stars.group, ...keep);
+    scene.children.push(this.stars.group, this.nebulae.group, ...keep);
 
     // which worlds are near enough for real ground, and which one's air we should draw
     const near = this.visuals.map((x, i) => ({ i, k: x.dist / x.def.radius })).filter(o => this.visuals[o.i].def.kind === 'rock' && (o.k < 30 || (o.i === this.gaze?.body && o.k < 400 && this.visuals[o.i].px > 250))).sort((a, b) => a.k - b.k).slice(0, 2).map(o => o.i);
@@ -328,9 +344,9 @@ export class WorldView {
       s.detail = this.quality.detail; s.gaze = null;
       s.update(this.home.rel, sky.rot[this.home.body], now);
     }
-    this.stars.only(!!this.gaze && !this.gaze.stars);
+    const only = !!this.gaze?.only;
     let airI = -1, airK = 0.006;
-    if (inI < 0) this.visuals.forEach((x, i) => { if (x.def.air && x.def.radius / x.dist > airK) { airK = x.def.radius / x.dist; airI = i; } });
+    if (inI < 0 && !only) this.visuals.forEach((x, i) => { if (x.def.air && x.def.radius / x.dist > airK) { airK = x.def.radius / x.dist; airI = i; } });
     const ab = this.airBody = airI >= 0 ? BODIES[airI] : null;
     this.air.use(r, ab);
 
@@ -371,6 +387,7 @@ export class WorldView {
 
     this.visuals.forEach((x, i) => {
       if (i === 0) return;
+      if (only) { this.stars.setDot(i, v.set(0, 0, 1), color, 0); return; }
       const d = x.def;
       if (x.px > 2) this.prepare(i);
       const show = x.px > 0.6;
@@ -430,9 +447,14 @@ export class WorldView {
       scene.children.length = 0;
       scene.children.push(this.deep.mesh, ...keep);
     }
-    const S = this.visuals[0], filter = this.gaze?.body === 0 && this.gaze.filter;
+    const S = this.visuals[0], filter = this.gaze?.body === 0 && this.gaze.filter, other = this.gaze?.star;
     this.sun.update(S.rel, S.def.radius, sky.rot[0], this.time, this.storm, v.set(1, 0, 0).applyQuaternion(cam.quaternion), w.set(0, 1, 0).applyQuaternion(cam.quaternion), (2 * Math.tan((cam.fov * Math.PI) / 360)) / r.domElement.height, filter, this.sunTint, STARS[sky.home].T);
-    if (inI < 0) scene.children.push(this.sun.group);
+    if (other) { // another star, seen from beside it
+      const t0 = starTint(STARS[0].T, tint), t1 = starTint(other.T, color); const k = (x: number, y: number) => Math.pow(x / y, 1.7) * other.share; // a little more colour than the eye would see
+      t1.setRGB(k(t1.r, t0.r), k(t1.g, t0.g), k(t1.b, t0.b));
+      this.sun.update(other.rel, other.radius, q.setFromAxisAngle(w.set(0.6, 0.8, 0), other.turn), this.time, this.storm, v.set(1, 0, 0).applyQuaternion(cam.quaternion), new Vector3(0, 1, 0).applyQuaternion(cam.quaternion), (2 * Math.tan((cam.fov * Math.PI) / 360)) / r.domElement.height, true, t1, other.T);
+    }
+    if (other || (inI < 0 && !only)) scene.children.push(this.sun.group);
 
     // shadows near the ground
     const g = this.visuals[near[0] ?? -1], surf = g?.surface;
@@ -447,12 +469,16 @@ export class WorldView {
     this.lightSolids(shipRel, ab);
 
     const tanY = Math.tan((cam.fov * Math.PI) / 360), tanX = tanY * cam.aspect, view = this.post.view;
-    this.stars.update(sky, v.copy(this.visuals[0].rel).negate().clone(), cam.quaternion, tanX, tanY, r.domElement.height, this.beta);
+    this.stars.update(sky, v.copy(this.visuals[0].rel).negate().clone(), cam.quaternion, tanX, tanY, r.domElement.height, this.beta, this.gaze?.deep ?? null);
     view.uRight.value.set(1, 0, 0).applyQuaternion(cam.quaternion).multiplyScalar(tanX);
     view.uUp.value.set(0, 1, 0).applyQuaternion(cam.quaternion).multiplyScalar(tanY);
     view.uFwd.value.set(0, 0, -1).applyQuaternion(cam.quaternion);
     view.uNear.value = cam.near; view.uFar.value = cam.far;
     view.uLogDepth.value = r.capabilities.logarithmicDepthBuffer ? 2 / (Math.log(cam.far + 1) / Math.LN2) : 0;
+
+    const lens = this.gaze?.deep ?? { right: new Vector3(1, 0, 0).applyQuaternion(cam.quaternion), up: new Vector3(0, 1, 0).applyQuaternion(cam.quaternion), look: view.uFwd.value as Vector3, tanX, tanY, ship: v.copy(this.visuals[0].rel).multiplyScalar(-1 / LIGHT_YEAR).add(STARS[sky.home].at).clone() };
+    this.nebulae.group.visible = inI < 0;
+    if (inI < 0) this.nebulae.update(lens, r.domElement.height, this.gaze ? this.quality.steps * 3 : this.quality.steps, this.gaze ? 1 : 0, this.beta, now);
 
     r.setRenderTarget(this.post.scene);
     r.clear(true, true, false);
@@ -460,9 +486,9 @@ export class WorldView {
 
     // where the Sun sits on screen
     const F = this.post.final.u, E = this.post.exposure;
-    E.uLim.value.y = filter ? 0.7 : inI < 0 ? 5 / (1 + (10 * BODIES[0].radius) / S.dist) : 5; // beside the Sun the eye cannot open wide: the sky stays black
+    E.uLim.value.y = filter ? 0.7 : only ? 5 - 4.3 * (other?.dark ?? 0) : inI < 0 ? 5 / (1 + (10 * BODIES[0].radius) / S.dist) : 5; // beside the Sun the eye cannot open wide: the sky stays black
     v.copy(this.sunDir).applyQuaternion(q.copy(cam.quaternion).invert());
-    if (v.z < 0 && inI < 0 && !filter) {
+    if (v.z < 0 && inI < 0 && !filter && !only) {
       const x = 0.5 - (v.x / v.z) / tanX / 2, y = 0.5 - (v.y / v.z) / tanY / 2, a = Math.tan(Math.min(1.4, BODIES[0].radius / S.dist)) / 2;
       const c = this.sunHere, l = Math.max(c.r, c.g, c.b);
       const edge = clamp(1.6 - 2 * Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)), 0, 1);

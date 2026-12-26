@@ -4,8 +4,9 @@ import { dateFromSeconds, secondsFromDate } from '../core/time.ts';
 import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
 import { Sky, dirFromLatLon, latLonFromDir } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
+import { SIGHTS, sightOfStar, type Sight } from '../astro/deep.ts';
 import { REACH, STARS, starName } from '../astro/stars.ts';
-import { Autopilot, PHASE_TEXT, bodyTarget, fixedOrbit, isAt, movingOrbit, siteTarget, starTarget, type Target, type Tilt } from '../flight/autopilot.ts';
+import { Autopilot, PHASE_TEXT, bodyTarget, fixedOrbit, isAt, movingOrbit, siteTarget, starTarget, targetRadius, type Target, type Tilt } from '../flight/autopilot.ts';
 import { siteById } from '../flight/places.ts';
 import { LEVELS, SHIP_REST, Ship, isLight, type Commands, type Hold, type LightMode, type Mode } from '../flight/ship.ts';
 import { Rocks } from '../render/rocks.ts';
@@ -22,6 +23,9 @@ import { Input, KEYS, label, readLayout, type Action } from './input.ts';
 import type { Mission, Start } from './missions.ts';
 import { loadSettings, markDone, saveSettings, type Settings } from './settings.ts';
 import { Telescope } from './telescope.ts';
+
+/** Something in the sky as a target. */
+export const skyTarget = (sight: Sight): Target => ({ kind: 'sky', body: 0, name: sight.name, sight });
 
 export type Screen = 'title' | 'missions' | 'free' | 'settings' | 'controls' | 'credits' | 'flight' | 'pause' | 'map' | 'lost' | 'won';
 export type View = 'chase' | 'cockpit' | 'nose' | 'scope';
@@ -275,6 +279,7 @@ export class Game {
     const refuse = (r: string | null) => { if (r) { this.say(r, 'warn'); this.sound.bad(); } else this.sound.click(); return !r; };
     switch (x) {
       case 'levelUp': case 'levelDown': {
+        if (this.view === 'scope') { this.scope.zoomBy(x === 'levelUp' ? 1.5 : 1 / 1.5); break; }
         this.pilotOff();
         s.setLevel(s.level[s.mode] + (x === 'levelUp' ? 1 : -1)); this.sound.click(); break;
       }
@@ -283,6 +288,7 @@ export class Game {
       case 'cruise': this.engine(!s.light ? this.lastLight : s.around.inside < 1 ? 'hover' : 'main'); break;
       case 'engine1': case 'engine2': case 'engine3': case 'engine4': case 'engine5': case 'engine6': this.engine(ENGINES[+x[6] - 1]); break;
       case 'scope': this.useScope(this.view !== 'scope'); break;
+      case 'infrared': if (this.view === 'scope') { this.scope.infrared = !this.scope.infrared; this.sound.click(); } break;
       case 'orbit': this.panel = this.panel === 'orbit' ? null : 'orbit'; this.sound.click(); break;
       case 'pauseTime': this.frozen = !this.frozen; this.sound.click(); break;
       case 'gear': s.gearDown = !s.gearDown; this.sound.click(); this.say(s.gearDown ? 'Wheels coming down.' : 'Wheels folding away.'); break;
@@ -294,7 +300,7 @@ export class Game {
       case 'hold': { const list = this.target ? HOLDS : HOLDS.filter(h => h !== 'target'); s.hold = list[(list.indexOf(s.hold) + 1) % list.length]; this.say(`Nose: ${HOLD_NAME[s.hold].toLowerCase()}.`); this.sound.click(); break; }
       case 'view': { const list: View[] = ['chase', 'cockpit', 'nose']; this.useScope(false); this.view = list[(list.indexOf(this.view) + 1) % 3]; this.head.yaw = this.head.pitch = 0; this.zoom = 1; this.snap = 1; this.sound.click(); break; }
       case 'map': this.go('map'); this.sound.click(); break;
-      case 'next': { const list = this.nearby(); const i = list.findIndex(t => t.name === this.target?.name); const t = list[(i + 1) % list.length]; this.setTarget(t); if (this.view === 'scope') this.scope.point(t); break; }
+      case 'next': if (this.view === 'scope' && this.scope.sight) { this.nextSight(); break; } else { const list = this.nearby(); const i = list.findIndex(t => t.name === this.target?.name); const t = list[(i + 1) % list.length]; this.setTarget(t); if (this.view === 'scope') this.scope.point(t); break; }
       case 'warpUp': this.setWarp(this.warp + 1); break;
       case 'warpDown': this.setWarp(this.warp - 1); break;
       case 'help': this.go('controls'); break;
@@ -324,12 +330,37 @@ export class Game {
     if (!on) { this.view = 'chase'; this.world.gaze = this.world.home = null; this.refresh(); return; }
     this.view = 'scope';
     let T = t ?? this.scope.target ?? this.target;
-    if (T && !T.body && !isAt(this.ship, T, 0)) T = null; // the next star is too small even for this telescope
+    if (T && !T.body && T.kind !== 'sky' && !isAt(this.ship, T, 0)) T = skyTarget(sightOfStar(T.kind === 'body' || T.kind === 'orbit' ? T.star ?? 0 : 0)); // a star that is not here is part of the sky
+    if (T?.kind === 'sky' && T.sight.star === this.ship.sky.home) T = starTarget(T.sight.star);
     if (T) this.scope.point(T);
     else { // the largest world in the sky that nothing hides
       const s = this.ship, list = BODIES.map((b, i) => ({ b, k: b.radius / this.reach(bodyTarget(b.id)), i })).filter(x => x.i && x.i !== s.ref).sort((p, q) => q.k - p.k);
       for (const { b } of list) { const w = bodyTarget(b.id); this.scope.point(w); this.scope.far = this.bearing(w, this.scope.toTarget); if (!this.scope.blocked(s)) break; }
     }
+    this.refresh();
+  }
+
+  /** The next famous thing in the sky. */
+  private nextSight() {
+    const i = SIGHTS.findIndex(x => x.id === this.scope.sight?.id), t = skyTarget(SIGHTS[(i + 1) % SIGHTS.length]);
+    this.useScope(true, t);
+    this.say(`${t.name}.`);
+  }
+  /** Points the telescope at any star of the galaxy. */
+  randomStar() { this.useScope(true, skyTarget(this.world.stars.deep.random())); }
+  /** Chooses the star, the nebula or the world under a click in the telescope. */
+  private pickSky(px: number, py: number) {
+    const S = this.scope, h = innerHeight / 2, x = (px - innerWidth / 2) / h, y = (h - py) / h, dir = new Vector3();
+    if (Math.hypot(x, y) > 0.95) return;
+    let t: Target | null = null, best = 0.07;
+    for (const o of BODIES.map(z => bodyTarget(z.id))) { const far = this.bearing(o, dir), p = S.project(dir); if (!p || (!o.body && this.ship.sky.home)) continue; const off = Math.hypot(p[0] - x, p[1] - y) - targetRadius(o) / far / S.half; if (off < best && S.gaze && !S.gaze.only) { best = off; t = o; } }
+    const world = this.world.stars, seen = t && best < 0.02 ? null : world.pick(x / (innerWidth / innerHeight), y, innerWidth / innerHeight, 0.07);
+    if (seen) t = skyTarget(world.deep.sightOf(seen));
+    if (!seen && !t) for (const s of SIGHTS) { const o = skyTarget(s), far = this.bearing(o, dir), p = S.project(dir); if (!p) continue; const off = Math.hypot(p[0] - x, p[1] - y) - s.radius / far / S.half; if (off < best) { best = off; t = o; } }
+    if (!t) return;
+    this.sound.click();
+    this.bearing(t, dir);
+    S.follow(t, dir);
     this.refresh();
   }
 
@@ -361,6 +392,7 @@ export class Game {
     this.target = t;
     this.warp = 0; this.frozen = false;
     const [lat, lon] = this.ship.ref === t.body ? this.below() : [0, 0];
+    if (this.target.kind === 'sky' && this.target.sight.star !== undefined) this.target = t = starTarget(this.target.sight.star);
     const no = this.pilot.goTo(auto === 'fixed' && t.kind === 'body' && t.body ? fixedOrbit(t.body, lat, lon) : t);
     if (no) { this.say(no, 'warn'); this.sound.bad(); } else { this.say(`Autopilot: flying to ${t.name}.`); this.sound.good(); }
     this.refresh();
@@ -408,8 +440,9 @@ export class Game {
 
   private commands(): Commands {
     const I = this.input, inv = this.settings.invertPitch ? -1 : 1, p = I.pad(), T = I.touch;
+    const arrows = this.view === 'scope' ? 0 : 1; // they move the telescope while it is in use
     const c: Commands = {
-      pitch: clamp((I.axis('noseDown', 'noseUp') + T.pitch + (p ? p.y : 0)) * inv, -1, 1), yaw: clamp(I.axis('yawLeft', 'yawRight') + I.axis('turnLeft', 'turnRight') + T.yaw + (p ? p.x : 0), -1, 1), roll: clamp(I.axis('rollLeft', 'rollRight') + (p ? (p.rb ? 1 : 0) - (p.lb ? 1 : 0) : 0), -1, 1),
+      pitch: clamp((arrows * I.axis('noseDown', 'noseUp') + T.pitch + (p ? p.y : 0)) * inv, -1, 1), yaw: clamp(I.axis('yawLeft', 'yawRight') + arrows * I.axis('turnLeft', 'turnRight') + T.yaw + (p ? p.x : 0), -1, 1), roll: clamp(I.axis('rollLeft', 'rollRight') + (p ? (p.rb ? 1 : 0) - (p.lb ? 1 : 0) : 0), -1, 1),
       lift: clamp(I.axis('down', 'up') + T.up + (p ? -p.ry : 0), -1, 1), side: clamp(I.axis('slideLeft', 'slideRight') + (p ? p.rx : 0), -1, 1), throttle: clamp(I.axis('slower', 'faster') + T.faster + (p ? p.rt - p.lt : 0), -1, 1), boost: I.held('boost') || T.boost, brake: I.held('cut'),
     };
     return c;
@@ -510,12 +543,14 @@ export class Game {
     const s = this.ship, L = this.input.look, O = this.orbitCam, c = this.cam, A = s.around;
     const dx = L.x, dy = L.y;
     L.x = L.y = 0;
+    if (this.view !== 'scope') L.tap = null;
     c.ref = s.ref;
     if (this.view === 'scope') {
-      const T = this.scope;
-      T.update(s, dt, { x: dx, y: dy, zoom: L.zoom }, innerHeight, (t, o) => this.bearing(t, o), c);
-      this.world.gaze = { body: T.body, dir: T.seen, spread: Math.atan(Math.tan((c.fov * DEG) / 2) * Math.hypot(1, innerWidth / innerHeight)), stars: T.widen < 3, filter: T.widen > 1 || this.sunSeen > 1e-3 };
-      this.world.home = c.ref !== s.ref ? { body: s.ref, rel: a.copy(s.pos).negate().clone() } : null;
+      const T = this.scope, I = this.input, h = innerHeight / 2, speed = dt * h * 0.9;
+      if (L.tap) { this.pickSky(L.tap.x, L.tap.y); L.tap = null; }
+      T.update(s, dt, { x: dx - I.axis('turnLeft', 'turnRight') * speed, y: dy + I.axis('noseUp', 'noseDown') * speed, zoom: L.zoom, at: { x: (L.at.x - innerWidth / 2) / h, y: (h - L.at.y) / h } }, innerHeight, (t, o) => this.bearing(t, o), c);
+      this.world.gaze = T.gaze && { ...T.gaze, filter: T.gaze.filter || (T.gaze.body === 0 && this.sunSeen > 1e-3) };
+      this.world.home = c.ref !== s.ref || T.gaze?.star ? { body: s.ref, rel: a.copy(s.pos).negate().clone() } : null;
       L.zoom = 0;
       return;
     }
@@ -554,7 +589,7 @@ export class Game {
 
   private draw(dt: number, live: boolean, cmd: Commands) {
     const W = this.world, s = this.ship, w = innerWidth, h = innerHeight, A = s.around, rel = new Vector3().copy(s.pos).add(s.sky.pos[s.ref]).sub(s.sky.pos[this.cam.ref]).sub(this.cam.pos), scope = this.view === 'scope';
-    W.resize(w, h);
+    W.resize(w, h, scope);
     // aberration follows real formulas below light speed; beyond it the picture just keeps narrowing
     const beta = s.light && !scope ? Math.tanh((s.cruiseSpeed / C) * 0.8) * (s.mode === 'star' ? 0.6 : 0.93) : 0;
     W.beta.copy(s.forward).multiplyScalar(beta);

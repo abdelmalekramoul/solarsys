@@ -5,7 +5,7 @@ export const KEYS = {
   up: 'Space', down: 'KeyC', slideLeft: 'KeyZ', slideRight: 'KeyR', boost: 'ShiftLeft', cut: 'KeyX',
   hover: 'KeyH', cruise: 'KeyJ', gear: 'KeyG', land: 'KeyL', autopilot: 'KeyP', hold: 'KeyF', view: 'KeyV', map: 'KeyM', next: 'KeyT',
   engine1: 'Digit1', engine2: 'Digit2', engine3: 'Digit3', engine4: 'Digit4', engine5: 'Digit5', engine6: 'Digit6',
-  scope: 'KeyB', orbit: 'KeyO', pauseTime: 'KeyK', warpUp: 'Period', warpDown: 'Comma', help: 'F1',
+  scope: 'KeyB', infrared: 'KeyI', orbit: 'KeyO', pauseTime: 'KeyK', warpUp: 'Period', warpDown: 'Comma', help: 'F1',
 } as const;
 export type Action = keyof typeof KEYS;
 
@@ -21,7 +21,9 @@ export class Input {
   private down = new Set<string>();
   /** On-screen stick and buttons add to these. */
   readonly touch = { pitch: 0, yaw: 0, up: 0, faster: 0, boost: false };
-  readonly look = { x: 0, y: 0, zoom: 0, dragging: false };
+  /** Movement since the last picture, where the mouse is, and a click that has not been used yet. */
+  readonly look: { x: number; y: number; zoom: number; dragging: boolean; at: { x: number; y: number }; tap: { x: number; y: number } | null } = { x: 0, y: 0, zoom: 0, dragging: false, at: { x: 0, y: 0 }, tap: null };
+  private travelled = 0;
   onAction: (a: Action | 'levelUp' | 'levelDown' | 'menu' | `level${number}`) => void = () => {};
   enabled = false;
   private pads: Gamepad[] = [];
@@ -46,10 +48,10 @@ export class Input {
     addEventListener('keyup', e => this.down.delete(e.code === 'ShiftRight' ? 'ShiftLeft' : e.code));
     addEventListener('blur', () => this.clear());
     canvas.addEventListener('contextmenu', e => e.preventDefault());
-    canvas.addEventListener('pointerdown', e => { this.look.dragging = true; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener('pointerup', () => { this.look.dragging = false; });
+    canvas.addEventListener('pointerdown', e => { this.look.dragging = true; this.travelled = 0; canvas.setPointerCapture(e.pointerId); });
+    canvas.addEventListener('pointerup', e => { if (this.look.dragging && this.travelled < 6) this.look.tap = { x: e.clientX, y: e.clientY }; this.look.dragging = false; });
     canvas.addEventListener('pointercancel', () => { this.look.dragging = false; });
-    canvas.addEventListener('pointermove', e => { if (this.look.dragging) { this.look.x += e.movementX; this.look.y += e.movementY; } });
+    canvas.addEventListener('pointermove', e => { this.look.at.x = e.clientX; this.look.at.y = e.clientY; if (this.look.dragging) { this.look.x += e.movementX; this.look.y += e.movementY; this.travelled += Math.abs(e.movementX) + Math.abs(e.movementY); } });
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.look.zoom += Math.sign(e.deltaY); }, { passive: false });
   }
   clear() { this.down.clear(); }

@@ -7,6 +7,8 @@ import { BODIES, BODY_INDEX } from '../src/astro/bodies.ts';
 import { Sky, dirFromLatLon, fromEquatorial, latLonFromDir, positionAt } from '../src/astro/ephemeris.ts';
 import { orbitFrom } from '../src/astro/orbit.ts';
 import { gravity } from '../src/astro/gravity.ts';
+import { DeepSky, SIGHTS, levelFor, limit } from '../src/astro/deep.ts';
+import { readFileSync } from 'node:fs';
 
 const at = (iso: string) => secondsFromDate(new Date(iso));
 const angle = (a: Vector3, b: Vector3) => a.angleTo(b) / DEG;
@@ -108,4 +110,33 @@ test('eclipse shadows pass the Earth at the published distance', () => {
     }
     assert.ok(Math.abs(best - gamma) < 0.004, `${day}: ${best.toFixed(4)} instead of ${gamma}`);
   }
+});
+
+/** The deep sky with the real galaxy file and an empty catalogue. */
+function deepSky() {
+  const raw = readFileSync(new URL('../dist/assets/sky/galaxy.bin', import.meta.url)), head = 4 * 99, n = (raw.length - head) / 8, dir = new Int16Array(n * 2), data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { dir[i * 2] = raw.readInt16LE(head + i * 8); dir[i * 2 + 1] = raw.readInt16LE(head + i * 8 + 2); for (let k = 0; k < 4; k++) data[i * 4 + k] = raw[head + i * 8 + 4 + k]; }
+  const D = new DeepSky();
+  D.setGalaxy(dir, data); D.setCatalogue(new Float32Array(0), new Float32Array(0), new Float32Array(0), []); D.prepare();
+  return D;
+}
+const collectAll = (D: DeepSky, look: Vector3, half: number, clear = false) => { for (let i = 0; i < 40; i++) D.collect(look, half, new Vector3(), clear); return D.bunches.map(b => b.from); };
+
+test('the telescope finds the same stars again, and more of them the more it magnifies', () => {
+  const D = deepSky(), look = SIGHTS[0].at.clone().normalize(), half = 1e-4;
+  const made = (l: ReturnType<typeof collectAll>) => l.filter(b => b.key === 'made').flatMap(b => [...b.at]);
+  const one = made(collectAll(D, look, half)), other = made(collectAll(deepSky(), look, half));
+  assert.ok(one.length > 3000, `${one.length / 3} stars`);
+  assert.deepEqual(one, other);
+  // the count of all the levels together is that of the real galaxy
+  const faint = limit(levelFor(2e-5));
+  assert.ok(faint > 25, `it sees stars of magnitude ${faint.toFixed(1)}`);
+  assert.ok(collectAll(D, look, half, true).length > collectAll(D, look, half).length, 'infrared shows more');
+});
+test('there are stars to look at on both edges of the galaxy', () => {
+  deepSky();
+  const centre = SIGHTS[0].at, near = SIGHTS.find(s => s.id === 'edge near')!, far = SIGHTS.find(s => s.id === 'edge far')!;
+  assert.ok(near.at.distanceTo(centre) > 40000 && near.at.length() < centre.length());
+  assert.ok(far.at.distanceTo(centre) > 40000 && far.at.length() > 60000);
+  assert.ok(far.radius > 5e7 && far.radius < 1e12 && far.T > 2300);
 });

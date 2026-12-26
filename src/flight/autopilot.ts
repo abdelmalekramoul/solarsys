@@ -3,8 +3,9 @@ import { clamp } from '../core/constants.ts';
 import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
 import { dirFromLatLon, latLonFromDir } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
+import type { Sight } from '../astro/deep.ts';
 import type { Site } from './places.ts';
-import { LIGHT_YEAR, STARS, starRadius } from '../astro/stars.ts';
+import { LIGHT_YEAR, REACH, STARS, starRadius } from '../astro/stars.ts';
 import { LEVELS, SHIP_REST, Ship, dayOrbit, isLight, type Commands, type LightMode } from './ship.ts';
 
 /** Something you can point the navigation computer at. Body 0 is a star: number `star` in STARS, the Sun when it is left out. */
@@ -13,7 +14,9 @@ export type Target =
   | { kind: 'site'; body: number; name: string; site: Site }
   /** A circle `radius` from the centre: around `axis`, or fixed above one place when there is no axis. */
   | { kind: 'orbit'; body: number; name: string; radius: number; lat: number; lon: number; axis?: Vector3; star?: number }
-  | { kind: 'station'; body: number; name: string };
+  | { kind: 'station'; body: number; name: string }
+  /** Something far away in the sky, too far for the ship. */
+  | { kind: 'sky'; body: 0; name: string; sight: Sight };
 
 export type Phase = 'off' | 'climb' | 'turn' | 'travel' | 'approach' | 'descend' | 'land' | 'orbit' | 'brake';
 export const PHASE_TEXT: Record<Phase, string> = {
@@ -22,8 +25,8 @@ export const PHASE_TEXT: Record<Phase, string> = {
 
 const starOf = (t: Target) => ((t.kind === 'body' || t.kind === 'orbit') && t.star) || 0;
 /** Whether body i is the world this target belongs to. Body 0 can stand for any star. */
-export const isAt = (ship: Ship, t: Target, i: number) => t.body === i && (i !== 0 || starOf(t) === ship.sky.home);
-export const targetRadius = (t: Target) => (t.body ? BODIES[t.body].radius : starRadius(starOf(t)));
+export const isAt = (ship: Ship, t: Target, i: number) => t.kind !== 'sky' && t.body === i && (i !== 0 || starOf(t) === ship.sky.home);
+export const targetRadius = (t: Target) => (t.kind === 'sky' ? t.sight.radius : t.body ? BODIES[t.body].radius : starRadius(starOf(t)));
 
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
 
@@ -43,6 +46,7 @@ export class Autopilot {
   /** Direction and distance to a target from the ship. */
   static locate(ship: Ship, t: Target, out: Vector3): number {
     out.copy(ship.sky.pos[t.body]).sub(ship.sky.pos[ship.ref]).sub(ship.pos);
+    if (t.kind === 'sky') return out.add(c.copy(t.sight.at).sub(STARS[ship.sky.home].at).multiplyScalar(LIGHT_YEAR)).length();
     if (!t.body && starOf(t) !== ship.sky.home) out.add(ship.sky.star(starOf(t), c));
     if (t.kind === 'orbit') return out.add(Autopilot.gate(ship, t, c)).length();
     if (t.kind === 'station' && ship.mate) return out.copy(ship.mate.pos).sub(ship.pos).length();
@@ -65,6 +69,7 @@ export class Autopilot {
   goTo(t: Target): string | null {
     const s = this.ship;
     if (s.crashed) return null;
+    if (t.kind === 'sky') { if (t.sight.star === undefined) return `${t.name} is too far away. The ship can go ${REACH} light-years from the Sun.`; t = starTarget(t.sight.star); }
     this.goal = t;
     this.here = false;
     this.drive = Autopilot.locate(s, t, a) > 0.02 * LIGHT_YEAR ? 'star' : isLight(s.mode) ? s.mode : 'super';
@@ -204,7 +209,7 @@ export class Autopilot {
           const gap = far - 420;
           s.throttle = Math.min(s.throttle, Math.max(12, gap / s.react) / s.limit);
           if (gap < 15) { s.setMode('main'); s.vel.copy(mate.vel); this.stop('You are beside the station and moving with it. Dock by hand.'); }
-        } else if (s.ref === t.body) {
+        } else if (t.kind === 'site' && s.ref === t.body) {
           // stop above the site
           const floor = s.cruiseFloor(BODIES[t.body]);
           const top = dirFromLatLon(t.site.lat, t.site.lon, c).applyQuaternion(s.sky.rot[t.body]).multiplyScalar(R + floor * 1.25).sub(s.pos);

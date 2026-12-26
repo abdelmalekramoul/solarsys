@@ -34,6 +34,7 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 | B | Telescope |
 | M, T | Maps and quick go, next target |
 | P | Autopilot: fly to the target |
+| I | In the telescope: infrared |
 | L | Autopilot: land here |
 | F | Hold the nose along your path, against it, level, or at the target |
 | V | Outside, cockpit, nose |
@@ -41,6 +42,11 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 | K | Stop time, start it again |
 | Mouse | Drag to look around, scroll to move closer |
 | Esc | Menu |
+
+## New in 2.3
+- **A telescope for the whole galaxy (B).** The more you zoom, the more stars appear, about 100 billion in all, and every one can be magnified until you see its surface. Click a star to follow it, scroll to zoom to the mouse, use the arrows or drag to look around. A star is always found again in the same place.
+- **From the centre to the edge.** One button goes to the black hole in the centre of the galaxy, with the stars crowded around it and its light bent by gravity. Others go to the last stars on both sides of the galaxy, or to any star at random. Infrared (I) sees through the dust.
+- **Nebulae and other famous things.** 52 of them in their real places, with their real size and distance: the Orion Nebula, the Horsehead, the Pillars of Creation, the Crab, the Ring, star clusters, giants like Betelgeuse, the Andromeda Galaxy and more. They are clouds of gas in three dimensions, not photographs. T goes to the next one.
 
 ## New in 2.2
 - **A galaxy of stars instead of a picture.** The Milky Way is made of 725,800 separate stars in three dimensions, each with its own temperature, colour and light, with clouds of dust between them. They are placed at random after the real shape of the galaxy. High quality draws 75% of them, Medium 50% and Low 28%.
@@ -59,7 +65,7 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 ## What is real and what is not
 Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions, and the size, temperature and light of the nearest stars.
 Close to real: temperature, pressure and layers inside the Sun and the gas planets, and the size of the arcs on the Sun. They rise and fall much faster here than in nature, where one takes hours. The Milky Way: the galaxy really has more than 100 billion stars, and most of their places are not known, so the ones here are a random sample.
-Invented: the ship "Petrel", its endless fuel and its hull that survives the core of the Sun, the station, the landing bases, the four light drives, the look of the surface of other stars, and the look of the inside of worlds, which nobody has seen.
+Invented: the ship "Petrel", its endless fuel and its hull that survives the core of the Sun, the station, the landing bases, the four light drives, the zoom of the telescope (no real one shows the surface of far stars), the look of the surface of other stars, the inner shapes of the nebulae, and the look of the inside of worlds, which nobody has seen.
 
 Near the ground on Earth the game loads satellite photos over the internet. Without a connection it uses the built-in map. You can turn the photos off in Settings.
 
@@ -83,7 +89,7 @@ Near the ground on Earth the game loads satellite photos over the internet. With
 - ui: screens, instruments, panels, maps (TSX)
 - extension: what happens when you click the icon
 
-The maps are in dist/assets. The build leaves them alone. The stars there (`sky/galaxy.bin`, `sky/stars.bin`) and `src/astro/nearStars.ts` are made by `tools/galaxy.py` in the branch `native-solarsys-android`.
+The maps are in dist/assets. The build leaves them alone. The stars there (`sky/galaxy.bin`, `sky/stars.bin`) and `src/astro/nearStars.ts` are made by `tools/galaxy.py`, and `src/astro/famous.ts` by `tools/famous.py`, in the branch `native-solarsys-android`.
 
 ## Publish a new release
 1. Raise "version" in package.json and commit it.
