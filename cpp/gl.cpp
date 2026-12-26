@@ -88,7 +88,7 @@ void upload(Tex& t, const Baked& b, int flags) {
 
 // ---- programs -----------------------------------------------------------------------------------------------
 
-int slot(const char* a) { static const char* N[] = {"position", "normal", "uv", "tint", "surf", "morph", "light", "end", "instanceMatrix", "", "", "", "aEvent", "aThread", "aKind", "aSpot"}; for (int i = 0; i < 16; i++) if (!std::strcmp(N[i], a)) return i; return -1; }
+int slot(const char* a) { static const char* N[] = {"position", "normal", "uv", "tint", "surf", "morph", "light", "end", "instanceMatrix", "aDir", "aData", "", "aEvent", "aThread", "aKind", "aSpot"}; for (int i = 0; i < 16; i++) if (!std::strcmp(N[i], a)) return i; return -1; }
 static std::string text(const std::string& name) { auto b = platform::asset("shaders/" + name); if (b.empty()) platform::log("missing shader %s", name.c_str()); return std::string(b.begin(), b.end()); }
 static std::string resolveIncludes(const std::string& s) {
   std::string o; size_t i = 0;
@@ -105,7 +105,7 @@ static GLuint compile(GLenum type, const std::string& body, const std::string& d
 }
 Prog::Prog(const std::string& vert, const std::string& frag, const std::string& defines) {
   GLuint a = compile(GL_VERTEX_SHADER, text(vert + ".vert"), defines, vert + ".vert"), b = compile(GL_FRAGMENT_SHADER, text(frag + ".frag"), defines, frag + ".frag"); id = glCreateProgram(); glAttachShader(id, a); glAttachShader(id, b);
-  for (const char* n : {"position", "normal", "uv", "tint", "surf", "morph", "light", "end", "instanceMatrix", "aEvent", "aThread", "aKind", "aSpot"}) glBindAttribLocation(id, slot(n), n);
+  for (const char* n : {"position", "normal", "uv", "tint", "surf", "morph", "light", "end", "instanceMatrix", "aDir", "aData", "aEvent", "aThread", "aKind", "aSpot"}) glBindAttribLocation(id, slot(n), n);
   glLinkProgram(id); glDeleteShader(a); glDeleteShader(b); GLint ok; glGetProgramiv(id, GL_LINK_STATUS, &ok); if (!ok) { char l[2000] = ""; glGetProgramInfoLog(id, sizeof l, nullptr, l); platform::log("program %s: %s", frag.c_str(), l); error = "Program " + frag + ": " + l; }
   GLint n = 0, unit = 0; glGetProgramiv(id, GL_ACTIVE_UNIFORMS, &n); glUseProgram(id);
   for (int i = 0; i < n; i++) {

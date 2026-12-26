@@ -1,7 +1,8 @@
 //defines {}
 precision highp float; 
 #include "depth_frag.glsl"
- in vec3 vW; out vec4 frag; uniform float uTime, uStorm, uNearness, uFine; 
+ in vec3 vW; uniform vec3 uTint; uniform vec4 uHot; vec3 star(vec3 c) { return mix(c * uTint, dot(c, vec3(.3, .5, .2)) * uHot.rgb, uHot.a); } // the Sun's fire in the colours of another star
+out vec4 frag; uniform float uTime, uStorm, uNearness, uFine; 
 #include "noise.glsl"
  
 uniform vec3 uC; uniform float uR; uniform mat3 uToBody;
@@ -42,4 +43,4 @@ vec3 closest(vec3 d){ return -(uC - d * dot(d, uC)) / uR; }
           // through a filter, as the eye would need from here: deep orange with bright active regions
           vec3 fire = mix(vec3(.62, .13, .015), vec3(1.35, .52, .09), clamp(.42 + gran * 1.1 + web * .32, 0., 1.)); fire = mix(fire, vec3(2.4, 1.45, .55), clamp(hot * (.35 + web * .8), 0., 1.)); fire *= mix(1., .28, umb) * mix(1., .7, pen);
           fire *= .55 + .45 * mu; fire += vec3(1.6, .5, .1) * pow(1. - mu, 4.) * .5;
-          frag = vec4(mix(c * 260.0 * mix(1., .006, uNearness), fire * 1.05, uNearness * uNearness), 1.); }
+          frag = vec4(star(mix(c * 260.0 * mix(1., .006, uNearness), fire * 1.05, uNearness * uNearness)), 1.); }

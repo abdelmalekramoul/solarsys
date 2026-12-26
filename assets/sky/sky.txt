@@ -1,80 +1,73 @@
-N 0 Sirius
-N 1 Canopus
-N 2 Arcturus
-N 3 Rigil Kentaurus
-N 4 Vega
-N 5 Capella
-N 6 Rigel
-N 7 Procyon
-N 8 Achernar
-N 9 Betelgeuse
-N 10 Hadar
-N 11 Altair
-N 12 Acrux
-N 13 Aldebaran
-N 14 Spica
-N 15 Antares
-N 16 Pollux
-N 17 Fomalhaut
-N 18 Mimosa
-N 19 Deneb
-N 20 Toliman
-N 21 Regulus
-N 22 Adhara
-N 23 Castor
-N 24 Gacrux
-N 25 Shaula
-N 26 Bellatrix
-N 27 Elnath
-N 28 Miaplacidus
-N 29 Alnilam
-N 30 Alnair
-N 31 Alnitak
-N 32 Regor
-N 33 Alioth
-N 34 Kaus Australis
-N 35 Mirfak
-N 36 Dubhe
-N 37 Wezen
-N 38 Alkaid
-N 39 Sargas
-N 40 Avior
-N 41 Menkalinan
-N 42 Atria
-N 43 Alhena
-N 44 Alsephina
-N 45 Peacock
-N 46 Polaris
-N 47 Mirzam
-N 48 Alphard
-N 49 Algieba
-N 50 Hamal
-N 51 Diphda
-N 52 Nunki
-N 53 Menkent
-N 54 Saiph
-N 55 Alpheratz
-N 56 Kochab
-N 57 Mirach
-N 58 Tiaki
-N 59 Rasalhague
-N 60 Algol
-N 61 Almach
-N 62 Denebola
-N 63 Navi
-N 64 Muhlifain
-N 65 Naos
-N 66 Aspidiske
-N 67 Alphecca
-N 68 Mizar
-N 69 Sadr
-N 70 Suhail
-N 71 Shedar
-N 72 Eltanin
-N 73 Mintaka
-N 74 Caph
-N 76 Dschubba
-N 77 Larawag
+N -19.77 -303.19 -73.99 Canopus
+N -28.77 18.76 12.95 Arcturus
+N 5.51 16.40 -38.49 Capella
+N 150.75 -399.47 -644.24 Rigel
+N 70.86 -123.75 18.58 Achernar
+N 8.94 -118.02 -410.75 Betelgeuse
+N -222.66 -365.75 304.14 Hadar
+N -144.13 -255.71 129.18 Acrux
+N 22.39 -6.20 -60.83 Aldebaran
+N -239.66 -9.40 105.91 Spica
+N -208.27 -48.13 564.90 Antares
+N -13.20 3.92 -30.77 Pollux
+N -174.11 -264.65 154.84 Mimosa
+N 1471.39 2793.99 675.85 Deneb
+N -66.99 0.63 -38.94 Regulus
+N -95.37 -336.53 -251.56 Adhara
+N -17.56 9.04 -47.62 Castor
+N -47.31 -65.18 35.31 Gacrux
+N -64.42 -167.53 679.62 Shaula
+N 36.61 -70.31 -229.75 Bellatrix
+N 16.86 12.30 -129.37 Elnath
+N -28.77 -105.86 17.96 Miaplacidus
+N 139.02 -556.73 -1213.36 Alnilam
+N 61.15 -55.11 59.24 Alnair
+N 68.50 -349.25 -735.89 Alnitak
+N -305.10 -758.49 -195.51 Regor
+N -44.05 65.74 -16.97 Alioth
+N 12.57 -27.73 141.40 Kaus Australis
+N 239.72 297.09 -452.39 Mirfak
+N -56.76 94.27 -56.37 Dubhe
+N -471.99 -1341.21 -1090.82 Wezen
+N -58.55 81.86 -3.14 Alkaid
+N -19.66 -91.45 255.43 Sargas
+N -186.82 -603.42 -22.52 Avior
+N 0.12 30.10 -76.40 Menkalinan
+N -45.55 -299.64 284.20 Atria
+N -16.47 -12.30 -102.77 Alhena
+N -30.33 -73.51 -5.93 Alsephina
+N 59.66 -108.39 135.15 Peacock
+N 4.37 394.43 -174.72 Polaris
+N -46.98 -329.36 -372.55 Mirzam
+N -137.90 -67.50 -88.60 Alphard
+N -107.10 19.25 -62.80 Algieba
+N 51.39 11.41 -39.67 Hamal
+N 89.49 -34.00 -4.04 Diphda
+N 48.02 -13.49 218.70 Nunki
+N -41.76 -22.91 38.01 Menkent
+N 37.99 -393.75 -603.49 Saiph
+N 84.77 42.07 -21.62 Alpheratz
+N -25.38 120.93 -26.92 Kochab
+N 154.62 87.22 -90.73 Mirach
+N 109.73 -98.64 84.72 Tiaki
+N -4.98 27.34 37.53 Rasalhague
+N 47.77 35.41 -71.27 Algol
+N 224.96 165.55 -218.95 Almach
+N -34.97 7.69 -5.15 Denebola
+N 290.74 461.40 -280.08 Navi
+N -84.22 -84.11 53.28 Muhlifain
+N -550.58 -1191.60 -486.24 Naos
+N -268.11 -637.98 25.00 Aspidiske
+N -39.54 52.21 35.97 Alphecca
+N -41.94 65.08 -10.69 Mizar
+N 676.39 1279.99 476.42 Sadr
+N -304.43 -474.49 -103.71 Suhail
+N 124.06 166.13 -96.18 Shedar
+N -1.36 142.50 38.37 Eltanin
+N 111.62 -366.10 -832.39 Mintaka
+N 27.90 42.45 -19.62 Caph
+N -184.92 -13.92 356.30 Dschubba
+N -16.22 -13.31 61.97 Larawag
 C 0.8 43 Andromeda
 C 156 -36 Antlia
 C -120 -74 Apus

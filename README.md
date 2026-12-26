@@ -20,7 +20,7 @@ It needs Android 8 or newer, OpenGL ES 3 and about 60 MB. A phone with 4 GB of m
 | Speed up, Slow down | More or less throttle, inside your level |
 | + and − | Next or previous level: this changes your top speed |
 | Boost, Stop | 150% for as long as you hold it; cut the engines and stop |
-| Hover, Main, Light, Faster, Super | The five engines. Super reaches 1000 times the speed of light |
+| Hover, Main, Light, Faster, Super, Star | The six engines. Super reaches 1000 times the speed of light. Star reaches 10 million times: about a minute to the nearest stars |
 | Nose, Wheels, Land | Hold the nose in a direction, wheels, land here by autopilot |
 | Drag, or spread two fingers | Look around, move closer |
 | Map, Telescope, Orbit, View, Menu | At the top of the screen. The back gesture opens the menu too |
@@ -37,6 +37,16 @@ Open Menu > Settings. You can change everything while you fly.
 
 ## What is real and what is not
 Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions.
+
+## The stars
+
+The sky has no picture in it. Every star is a point with its own place in space, so the sky changes when you travel.
+
+- **189 real stars within 30 light-years** (`tools/near_stars.txt`), each with its real place, size, temperature, light and mass. You can fly to all of them: Map, Nearest stars.
+- **About 41,000 real stars of our night sky**, 15,000 of them with a measured distance. The others get a likely distance from their brightness and colour.
+- **725,800 random stars** for the rest of the Milky Way. They follow the real shape of the galaxy: a disc with arms, a bar in the middle, and dust clouds that hide what is behind them. The real galaxy has more than 100 billion stars, so each point also carries the light of its neighbours. Low quality draws fewer points.
+
+The ship turns back 31 light-years from the Sun. `tools/galaxy.py` makes the files in `assets/sky`.
 Close to real: temperature, pressure and layers inside the Sun and the gas planets, and the size of the arcs on the Sun. They rise and fall much faster here than in nature, where one takes hours.
 Invented: the ship "Petrel", its endless fuel and its hull that survives the core of the Sun, the station, the landing bases, the three light drives, and the look of the inside of worlds, which nobody has seen.
 

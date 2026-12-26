@@ -39,7 +39,7 @@ void Glow::draw(World& W, const M4& ship, const V3&, const Q&, const State& o) {
     double k = f.main ? o.main : o.lift; if (k <= .02) continue;
     double len = (f.main ? 7 + 9 * k : 3.2 + 2.5 * k) * (1 + vac * .6) * (o.boost && f.main ? 1.35 : 1) * f.r * (1 + .04 * std::sin(o.time * 61));
     u.set("modelMatrix", ship * M4::compose(f.p, Q::axis({1, 0, 0}, f.main ? 0 : PI / 2), V3{f.r, f.r, len})); u.set("uP", (.25 + k) * (f.main ? 1 : .55), vac, f.p.x * 3 + f.p.z, len / f.r);
-    u.set("uC", o.light ? (o.mode == Mode::Super ? V3{1, .35, .8} : o.mode == Mode::Fast ? V3{.6, .4, 1} : V3{.25, .75, 1}) : V3{.3, .5, 1}); state(false, false, Add, 0); program("flame").use({&u, &W.view}); cone->draw();
+    u.set("uC", o.light ? (o.mode == Mode::Star ? V3{.45, 1, .75} : o.mode == Mode::Super ? V3{1, .35, .8} : o.mode == Mode::Fast ? V3{.6, .4, 1} : V3{.25, .75, 1}) : V3{.3, .5, 1}); state(false, false, Add, 0); program("flame").use({&u, &W.view}); cone->draw();
   }
   if (o.heat > .01 && o.own) { u.set("modelMatrix", ship); u.set("uFlow", -o.flow); u.set("uHot", std::min(1.6, o.heat)); state(false, false, Add, 0); program("plasma").use({&u, &W.view}); skin->draw(); }
   if (o.ground && o.lift > .05 && o.height < 32) { double k = (1 - o.height / 32) * std::min(1., o.lift * 1.6), R = 10 + 24 * k; u.set("modelMatrix", M4::compose(o.below + o.up * .5, Q::between({0, 1, 0}, o.up) * Q::axis({1, 0, 0}, -PI / 2), R)); u.set("uDust", o.color.x, o.color.y, o.color.z, k * .85 * o.dust); state(false, false, Mix, 0); program("dust").use({&u, &W.view}); flat->draw(); }

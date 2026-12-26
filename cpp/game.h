@@ -7,7 +7,7 @@
 
 struct Start { // where a flight begins
   enum Kind { AtSite, InOrbit, InAir, AtStation, AtSpot } kind = AtSite; std::string site; int body = 0; double lat = 0, lon = 0, alt = 0, away = 0, speed = 0, heading = 90, climb = 0; bool hover = false; double sun = NAN; std::string time;
-  enum How { Ground, Air, Orbit, Inside } how = Ground; double depth = 1, at = NAN; // AtSpot: any place on any world; Inside: `depth` of the way to the centre
+  enum How { Ground, Air, Orbit, Inside } how = Ground; double depth = 1, at = NAN; int star = 0; // AtSpot: any place on any world; Inside: `depth` of the way to the centre
 };
 struct Mission { struct Step { std::string text, hint, target; }; std::string id, title, place, brief; int minutes; Start start; std::vector<Step> steps; std::string end; };
 extern const std::vector<Mission> MISSIONS;
@@ -20,10 +20,10 @@ struct Settings {
 };
 enum class Page { Title, Missions, Free, Settings, Controls, Credits, Flight, Pause, Map, Lost, Won };
 enum class View { Chase, Cockpit, Nose, Scope };
-enum class Act { LevelUp, LevelDown, Cut, Hover, Light, Engine1, Engine2, Engine3, Engine4, Engine5, Scope, Orbit, Time, Systems, PauseTime, Gear, Land, Autopilot, Hold, View, Map, Next, WarpUp, WarpDown, Help, Menu };
+enum class Act { LevelUp, LevelDown, Cut, Hover, Light, Engine1, Engine2, Engine3, Engine4, Engine5, Engine6, Scope, Orbit, Time, Systems, PauseTime, Gear, Land, Autopilot, Hold, View, Map, Next, WarpUp, WarpDown, Help, Menu };
 enum class Panel { None, Orbit, Time, Systems };
 extern const std::vector<double> WARPS; extern const double FIRST, LAST; // speeds of time, and the dates the planets' paths are good for
-extern const char *const MODE_NAME[5], *const MODE_SHORT[5], *const HOLD_NAME[8];
+extern const char *const MODE_NAME[MODES], *const MODE_SHORT[MODES], *const HOLD_NAME[8];
 
 class Telescope {
 public:
@@ -47,9 +47,9 @@ public:
   Game(); ~Game();
   void startGraphics(), stopGraphics(); bool ready() const { return !!world; } // the window can come and go; the flight stays
   void frame(double dt); void go(Page p); void act(Act a); void say(const std::string& text, int kind = 0); void apply(); // kind: 0 plain, 1 warning, 2 good
-  void begin(const Start& s, const Mission* m); void restart() { if (flying) { Start s = *flying; begin(s, mission); } } void quickGo(int body, double lat, double lon, Start::How how, double depth = 1); void toTitle(); void stay() { mission = nullptr; go(Page::Flight); }
+  void begin(const Start& s, const Mission* m); void restart() { if (flying) { Start s = *flying; begin(s, mission); } } void quickGo(int body, double lat, double lon, Start::How how, double depth = 1, int star = 0); void toTitle(); void stay() { mission = nullptr; go(Page::Flight); }
   void engine(Mode m); void useScope(bool on, const Target& t = {}); void enterOrbit(int body, bool fixed, double height, Tilt tilt); void setTime(double t); void setTarget(const Target& t); void flyTo(const Target& t); void setWarp(int i); void land() { act(Act::Land); }
-  std::vector<Target> nearby(); double reach(const Target& t), bearing(const Target& t, V3& out), closing() const, dockGap() const, rate() const; void below(double& lat, double& lon) const; void underSun(int body, double& lat, double& lon) const; bool started() const { return !!flying; } double lightDelay() const; // seconds for a radio call to reach Earth
+  std::vector<Target> nearby(); double reach(const Target& t), bearing(const Target& t, V3& out), closing() const, dockGap() const, rate() const; void below(double& lat, double& lon) const; void underSun(int body, double& lat, double& lon) const; bool started() const { return !!flying; } std::string star() const { return ship.sky.home ? STARS[ship.sky.home].name : "the Sun"; } Target hereTarget() const { return ship.ref ? bodyTarget(ship.ref) : starTarget(ship.sky.home); } bool deep() const { return !ship.ref && (ship.sky.home || ship.pos.len() > 1000 * AU); } double lightDelay() const; // seconds for a radio call to reach Earth
   int bestQuality() const; // what "automatic" means on this chip
 private:
   std::optional<Start> flying; Sky sky; double dim = 0, slow = 0, blast = 0, lostAt = 0, loadStart = 0, loadClock = 0, pacedAt = 0, warned = 0, zoom = 1, pathAt = -9; int snap = 5, paced = 0; std::optional<double> placing; Mode lastLight = Mode::Cruise;

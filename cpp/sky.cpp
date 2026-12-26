@@ -9,33 +9,43 @@ static V3 starColor(double bv) { // like a glowing body of that temperature
   double t = 4600 * (1 / (.92 * bv + 1.7) + 1 / (.92 * bv + .62)) / 100, r = t <= 66 ? 255 : 329.7 * std::pow(t - 60, -.1332), g = t <= 66 ? 99.47 * std::log(t) - 161.12 : 288.12 * std::pow(t - 60, -.0755), b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * std::log(t - 10) - 305.04;
   auto f = [](double v) { return std::pow(clamp(v, 0, 255) / 255, 2.2); }; return {f(r), f(g), f(b)};
 }
-Stars::Stars() {
-  auto raw = platform::asset("sky/stars.bin"); int n = (int)raw.size() / 8; std::vector<float> v; v.reserve(n * 7); std::vector<V3> first;
+static double brightness(double mag) { return 1.35 * std::pow(10, -.4 * mag * .86); } // slightly compressed, as the eye does
+static constexpr double GALAXY = .075;
+Stars::Stars(double share) : share(share), d((N_BODIES + STARS.size()) * 7) {
+  auto raw = platform::asset("sky/stars.bin"); int n = (int)raw.size() / 10; std::vector<float> v; v.reserve(n * 7); // the stars of our night sky, with their measured distances
   for (int i = 0; i < n; i++) {
-    int16_t q[4]; std::memcpy(q, &raw[i * 8], 8); V3 d = fromEquatorial(q[0] / 32767., q[1] / 32767., q[2] / 32767.).unit(); if (i < 400) first.push_back(d);
-    int p = q[3] & 0xffff; double mag = (p >> 8) / 20. - 2; V3 c = starColor((p & 255) / 80. - .5); c *= 1 / (.3 * c.x + .5 * c.y + .2 * c.z);
-    for (double x : {d.x, d.y, d.z, c.x, c.y, c.z, 1.35 * std::pow(10, -.4 * mag * .86)}) v.push_back(x); // slightly compressed, as the eye does
+    const uint8_t* r = (const uint8_t*)&raw[i * 10]; int16_t q[3]; uint16_t far; std::memcpy(q, r, 6); std::memcpy(&far, r + 6, 2); V3 p = V3{(double)q[0], (double)q[1], (double)q[2]}.unit() * (16 * std::exp2(far / 6000.));
+    double mag = r[8] / 20. - 2; V3 c = starColor(r[9] / 80. - .5); c *= 1 / (.3 * c.x + .5 * c.y + .2 * c.z); for (double x : {p.x, p.y, p.z, c.x, c.y, c.z, brightness(mag) * std::pow(p.len(), 1.72)}) v.push_back(x);
   }
-  field = points(v); dots = points(std::vector<float>(d, d + N_BODIES * 7), true);
+  field = points(v); dots = points(d, true);
+  auto g = platform::asset("sky/galaxy.bin"); uint32_t h[2] = {}; if (g.size() > 8 + sizeof start) std::memcpy(h, g.data(), 8);
+  if (h[0] == 0x4c584147 && h[1] == SIDE) {
+    std::memcpy(start, &g[8], sizeof start); galaxy = std::make_shared<Mesh>(&g[8 + sizeof start], g.size() - 8 - sizeof start, 8, std::vector<Attr>{{"aDir", 2, GL_SHORT, true, 0}, {"aData", 4, GL_UNSIGNED_BYTE, true, 4}}, nullptr, start[PARTS], 0, GL_POINTS);
+    for (int f = 0; f < 6; f++) for (int y = 0; y < SIDE; y++) for (int x = 0; x < SIDE; x++) { int k = (f * SIDE + y) * SIDE + x; auto at = [&](double u, double w) { double p[3]; p[f / 2] = f % 2 ? -1 : 1; p[(f / 2 + 1) % 3] = std::tan((u / SIDE - .5) * PI / 2); p[(f / 2 + 2) % 3] = std::tan((w / SIDE - .5) * PI / 2); return V3{p[0], p[1], p[2]}.unit(); }; middle[k] = at(x + .5, y + .5); for (int q = 0; q < 4; q++) wide[k] = std::max(wide[k], angleBetween(middle[k], at(x + q % 2, y + q / 2))); }
+  }
   auto at = [](double ra, double de) { return fromEquatorial(std::cos(de * DEG) * std::cos(ra * DEG), std::cos(de * DEG) * std::sin(ra * DEG), std::sin(de * DEG)); };
   auto t = platform::asset("sky/sky.txt"); std::istringstream in(std::string(t.begin(), t.end())); std::string l; std::vector<float> seg;
   while (std::getline(in, l)) {
     std::istringstream s(l.substr(2)); std::string name;
-    if (l[0] == 'N') { size_t i; s >> i; std::getline(s >> std::ws, name); if (i < first.size()) names.push_back({name, first[i]}); }
+    if (l[0] == 'N') { V3 p; s >> p.x >> p.y >> p.z; std::getline(s >> std::ws, name); names.push_back({name, p}); }
     else if (l[0] == 'C') { double ra, de; s >> ra >> de; std::getline(s >> std::ws, name); constellations.push_back({name, at(ra, de)}); }
     else { std::vector<double> p; double x; while (s >> x) p.push_back(x); for (size_t i = 0; i + 3 < p.size(); i += 2) for (V3 q : {at(p[i], p[i + 1]), at(p[i + 2], p[i + 3])}) for (double c : {q.x, q.y, q.z, .0075, .0137, .0242, 1.}) seg.push_back(c); }
   }
-  figures = points(seg); figures->mode = GL_LINES;
+  figures = points(seg); figures->mode = GL_LINES; for (auto& s : STARS) if (&s != &STARS[0] && s.V + 5 * std::log10(s.at().len() / 32.6156) < 4.6) { std::string n = s.name; if (n.size() > 2 && n.substr(n.size() - 2) == " A") n.resize(n.size() - 2); if (n.size() < 2 || n.substr(n.size() - 2) != " B") names.push_back({n, s.at()}); }
 }
-void Stars::dot(int i, const V3& r, const V3& c, double flux) { float* p = d + i * 7; p[0] = r.x; p[1] = r.y; p[2] = r.z; p[3] = c.x; p[4] = c.y; p[5] = c.z; p[6] = flux; }
-void Stars::draw(const Params& view, const Q& cam, const Eye& e, const V3& beta, bool onlyWorlds, TexP milky) {
-  glBindBuffer(GL_ARRAY_BUFFER, dots->vbo); glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof d, d); Params u; u.set("uBeta", beta); u.set("uPixel", e.h / 1000.); u.set("uGain", 1.);
-  if (!onlyWorlds) {
-    V3 a = fromEquatorial(1, 0, 0), b = fromEquatorial(0, 1, 0), c = fromEquatorial(0, 0, 1); M3f m{{(float)a.x, (float)b.x, (float)c.x, (float)a.y, (float)b.y, (float)c.y, (float)a.z, (float)b.z, (float)c.z}};
-    u.set("uToEq", m); u.set("uInv", M4::compose({}, cam)); u.set("uTan", V3{e.tanX, e.tanY, 0}); u.set("tSky", milky); state(false, false, Solid, 0); program("milky").use({&u, &view}); screen()->draw();
+void Stars::dot(int i, const V3& r, const V3& c, double flux) { float* p = &d[i * 7]; p[0] = r.x; p[1] = r.y; p[2] = r.z; p[3] = c.x; p[4] = c.y; p[5] = c.z; p[6] = flux; }
+void Stars::draw(const Params& view, const Sky& sky, const V3& eye, const Q& cam, const Eye& e, const V3& beta, bool onlyWorlds) {
+  for (size_t k = 0; k < STARS.size(); k++) { // the stars you can fly to
+    const Star& s = STARS[k]; V3 r = sky.star((int)k) - eye; double l = r.len(), px = BODIES[0].radius / l * e.h / (2 * e.tanY); dot(N_BODIES + (int)k, r / l, starTint(s.T), std::min(brightness(s.V + 5 * std::log10(std::max(l / LIGHT_YEAR, 1e-9) / 32.6156)), 400.) * ((int)k == sky.home ? 1 - clamp((px - .4) / .5, 0, 1) : 1));
   }
-  state(false, false, Add, 0); auto& p = program("stars"); p.use({&u, &view}); if (!onlyWorlds) field->draw();
-  dots->draw(); if (lines && !onlyWorlds) { program("lines").use({&u, &view}); figures->draw(); }
+  glBindBuffer(GL_ARRAY_BUFFER, dots->vbo); glBufferSubData(GL_ARRAY_BUFFER, 0, d.size() * 4, d.data()); Params u; u.set("uBeta", beta); u.set("uPixel", e.h / 1000.); V3 here = STARS[sky.home].at() + eye / LIGHT_YEAR; u.set("uShip", here); state(false, false, Add, 0);
+  if (!onlyWorlds && galaxy) {
+    double fast = beta.len(), part = share * (fast > .05 && share < .8 ? .6 : 1), reach = std::atan(std::hypot(e.tanX, e.tanY)) + here.len() / 64 + .03; V3 f = cam * V3{0, 0, -1}; u.set("uGain", GALAXY / part); program("stars", "#define GALAXY\n").use({&u, &view});
+    glBindVertexArray(galaxy->vao); int from = 0, n = 0; auto flush = [&] { if (n) { glDrawArrays(GL_POINTS, from, n); draws++; } n = 0; };
+    for (int k = 0; k < PARTS; k++) if (fast > .05 || angleBetween(f, middle[k]) < reach + wide[k]) { int count = (int)((start[k + 1] - start[k]) * part); if (n && from + n == start[k]) n += count; else { flush(); from = start[k]; n = count; } } flush();
+  }
+  u.set("uGain", 1.); if (!onlyWorlds) { program("stars", "#define PLACE\n").use({&u, &view}); field->draw(); }
+  program("stars").use({&u, &view}); dots->draw(); if (lines && !onlyWorlds) { program("lines").use({&u, &view}); figures->draw(); }
 }
 
 // ---- the Sun ---------------------------------------------------------------------------------------------------
@@ -53,7 +63,8 @@ Sun::Sun(double amount) {
   for (int e = 0; e < blasts; e++) { for (int i = 0; i < 26; i++) add(v, arcs + e + 1, i + 1, 1); add(f, arcs + e + 1, 0, 0); }
   far = ribbons(); far->perInstance(v.data(), v.size() * 4, 28, EVENT, (int)v.size() / 7); near = ribbons(); flash = square(); flash->perInstance(f.data(), f.size() * 4, 28, EVENT, blasts); slots = (int)std::lround(210 * std::min(1., amount));
 }
-void Sun::update(const V3& rel, const Q& rot, double time, double storm, const Eye& e, bool filter) {
+void Sun::update(const V3& rel, const Q& rot, double time, double storm, const Eye& e, bool filter, const V3& tint, double kelvin) {
+  V3 hot = starTint(kelvin); u.set("uTint", tint); u.set("uHot", 1.5 * std::pow(hot.x, 1.7), 1.5 * std::pow(hot.y, 1.7), 1.5 * std::pow(hot.z, 1.7), .92 * smooth(5900, 8200, kelvin));
   double R = BODIES[0].radius, l = rel.len(), k = R / l; auto c1 = [](double x) { return clamp(x, 0, 1); }; close = filter ? 1 : c1((k - .075) / .05);
   u.set("uTime", std::fmod(time, 1e6)); u.set("uStorm", std::fmod(storm, 2e4)); u.set("uNearness", filter ? 1 : c1((k - .02) / .12)); u.set("uClose", close); u.set("uFine", c1(1.3 - (l / R - 1) / .12));
   u.set("uRight", e.quat * V3{1, 0, 0}); u.set("uUp", e.quat * V3{0, 1, 0}); u.set("uC", rel); u.set("uR", R); u.set("uToBody", mat3(rot.inv())); u.set("uPole", rot * V3{0, 1, 0}); u.set("uThin", 2 * e.tanY / e.h * .75);

@@ -82,19 +82,20 @@ void Sky::update(double at) {
   const double h = 8;
   for (int i = 0; i < N_BODIES; i++) {
     int p = BODIES[i].parent;
-    pos[i] = relativeToParent(i, t); vel[i] = (relativeToParent(i, t + h) - relativeToParent(i, t - h)) / (2 * h);
+    pos[i] = relativeToParent(i, t); if (p == 0 && home) pos[i] += star(0); vel[i] = (relativeToParent(i, t + h) - relativeToParent(i, t - h)) / (2 * h);
     if (p > 0) { pos[i] += pos[p]; vel[i] += vel[p]; }
     rot[i] = orientation(i, t); omega[i] = rot[i] * V3{0, 1, 0} * (BODIES[i].spin[3] * DEG / DAY);
   }
 }
 
+static constexpr double SUN_GM = 1.32712440018e20;
 double soi(int i) {
   static double S[N_BODIES] = {0};
   if (!S[0]) {
     for (int k = 1; k < N_BODIES; k++) {
       const Body& b = BODIES[k];
       double a = b.orbit > 0 ? b.orbit : elementsOf(k).k[0] * AU;
-      S[k] = std::max(a * std::pow(b.gm / BODIES[b.parent].gm, .4), b.radius * 3); // tiny moons get a generous bubble
+      S[k] = std::max(a * std::pow(b.gm / (b.parent ? BODIES[b.parent].gm : SUN_GM), .4), b.radius * 3); // tiny moons get a generous bubble
     }
     S[0] = INF;
   }
@@ -133,6 +134,19 @@ V3 gravity(int ref, const V3& r, const Sky& sky) {
   return g;
 }
 
+// ---- the stars nearby --------------------------------------------------------------------------------
+
+static double heat = 1; // how hot body 0 is next to the Sun
+const std::vector<Star> STARS = {
+  {"Sun", 0, 0, 0, 5772, 1, 1, 1, 4.83, "G2V", "Our star, with the planets and moons of the Solar System around it."},
+#include "stars.inc.h"
+};
+void becomeStar(int k) {
+  static const Body SUN = BODIES[0]; const Star& s = STARS[k]; Body& b = BODIES[0]; b = SUN; if (k) { b.name = s.name; b.gm = SUN.gm * s.M; b.radius = SUN.radius * s.R; b.blurb = s.note; V3 c = starTint(s.T); double most = std::max({c.x, c.y, c.z}); b.color = 0; for (int i = 0; i < 3; i++) b.color = b.color << 8 | (uint32_t)std::lround(255 * std::pow(c[i] / most, 1 / 2.2)); }
+  heat = s.T / STARS[0].T;
+}
+V3 starTint(double T) { double x = std::log(clamp(T, 2300, 30000) / 5772); return {std::exp(.0988 + x * (-.6258 + x * (.1789 - x * .0015))), std::exp(-.0282 + x * (.1025 + x * (-.2182 + x * .0872))), std::exp(-.0687 + x * (.9735 + x * (-.9178 + x * (.6535 - x * .1954))))}; }
+
 // ---- inside the Sun and the gas planets -------------------------------------------------------------
 
 Depth insideOf(int i, double x) {
@@ -147,7 +161,7 @@ Depth insideOf(int i, double x) {
   if (i == 0) {
     int k = 1; while (k < 13 && SUN[k][0] < x) k++;
     double f = (x - SUN[k - 1][0]) / (SUN[k][0] - SUN[k - 1][0]);
-    return {l->n, lerp(SUN[k - 1][1], SUN[k][1], f), std::exp(lerp(std::log(SUN[k - 1][2]), std::log(SUN[k][2]), f))};
+    return {l->n, lerp(SUN[k - 1][1], SUN[k][1], f) * heat, std::exp(lerp(std::log(SUN[k - 1][2]), std::log(SUN[k][2]), f))};
   }
   double top = 165, core = 20000, most = 4e7;
   if (id == "saturn") top = 134, core = 11700, most = 1.5e7; else if (id == "uranus") top = 76, core = 5000, most = 8e6; else if (id == "neptune") top = 72, core = 5400, most = 8e6;
@@ -266,13 +280,16 @@ std::string sayDistance(double m) {
   if (a < 1e5) return number(m / 1000, 1) + " km";
   if (a < 1e9) return number(m / 1000) + " km";
   if (a < .1 * AU) return number(m / 1e9, 2) + " million km";
-  return number(m / AU, 2) + " AU";
+  if (a < 1000 * AU) return number(m / AU, 2) + " AU";
+  if (a < .1 * LIGHT_YEAR) return number(m / AU) + " AU";
+  return number(m / LIGHT_YEAR, 2) + " light-years";
 }
 std::string saySpeed(double v) {
   double a = std::abs(v);
   if (a < 1000) return number(v, a < 20 ? 1 : 0) + " m/s";
   if (a < .01 * C_LIGHT) return number(v / 1000, a < 1e5 ? 2 : 0) + " km/s";
-  return number(v / C_LIGHT, a < C_LIGHT ? 3 : 2) + " c";
+  if (a >= 1e6 * C_LIGHT) return number(v / C_LIGHT / 1e6, 2) + " million c";
+  return number(v / C_LIGHT, a < C_LIGHT ? 3 : a < 1e4 * C_LIGHT ? 2 : 0) + " c";
 }
 std::string sayDuration(double s) {
   if (!std::isfinite(s)) return "never";
@@ -280,7 +297,8 @@ std::string sayDuration(double s) {
   if (n < 60) return fmt("%ld s", n);
   if (n < 3600) return fmt("%ld min %02ld s", n / 60, n % 60);
   if (n < 172800) return fmt("%ld h %02ld min", n / 3600, n % 3600 / 60);
-  return number(n / 86400., 1) + " days";
+  if (n < 800 * 86400) return number(n / 86400., 1) + " days";
+  return number(n / 31557600., 1) + " years";
 }
 std::string sayLatLon(double lat, double lon) { return fmt("%.2f°%c %.2f°%c", std::abs(lat), lat < 0 ? 'S' : 'N', std::abs(lon), lon < 0 ? 'W' : 'E'); }
 std::string sayDate(double t) { Date d = dateFromSeconds(t); return fmt("%04d-%02d-%02d %02d:%02d UTC", d.y, d.mo, d.d, d.h, d.mi); }

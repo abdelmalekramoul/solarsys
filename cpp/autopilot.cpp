@@ -8,7 +8,7 @@ V3 Autopilot::gate(const Ship& s, const Target& t) { // where to join an orbit, 
   return p.unit() * t.radius;
 }
 double Autopilot::locate(const Ship& s, const Target& t, V3& out) {
-  out = s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos;
+  out = s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos; if (!t.body && t.star != s.sky.home) out += s.sky.star(t.star);
   if (t.type == Target::Circle) out += gate(s, t);
   else if (t.type == Target::Station && s.mate) out = s.mate->pos - s.pos;
   else if (t.type == Target::Place) out += siteDir(s, t) * (BODIES[t.body].radius + (t.body == s.ref ? s.around.alt - s.around.agl : 0));
@@ -17,9 +17,9 @@ double Autopilot::locate(const Ship& s, const Target& t, V3& out) {
 
 std::string Autopilot::goTo(const Target& t) {
   if (!s.crashed.empty()) return "";
-  goal = t; here = false; drive = s.light() ? s.mode : Mode::Super; const Body& b = BODIES[t.body];
+  V3 to; goal = t; here = false; drive = locate(s, t, to) > .02 * LIGHT_YEAR ? Mode::Star : s.light() ? s.mode : Mode::Super; const Body& b = BODIES[t.body];
   if (t.type == Target::Circle && !b.open() && t.radius < b.radius + s.cruiseFloor(t.body)) return "That orbit is too low.";
-  if (t.type == Target::World && t.body == s.ref && !s.landed && s.around.alt < b.radius * 1.2 && !s.light()) {
+  if (t.type == Target::World && s.ref == t.body && same(s, t, s.ref) && !s.landed && s.around.alt < b.radius * 1.2 && !s.light()) {
     if (s.mode == Mode::Hover || s.around.alt < s.cruiseFloor(t.body)) { phase = Climb; return ""; }
     return "You are already at " + t.name + ".";
   }
@@ -46,10 +46,10 @@ double Autopilot::point(const V3& dir, Commands& c, const V3* up) { // steers wi
 double Autopilot::course(const Target& t, V3& out) { // bends the course around any world that is in the way
   double far = locate(s, t, out); out *= 1 / far;
   for (int i = 0; i < N_BODIES; i++) {
-    const Body& B = BODIES[i]; V3 c = s.sky.pos[i] - s.sky.pos[s.ref] - s.pos; double l = c.len(), safe = B.radius * (i == 0 ? (t.body == 0 ? 1.3 : 2.5) : 1.12) + (i == t.body ? 0 : 30000);
-    if ((i == t.body && t.type == Target::World) || l > far * 1.001 + (i == t.body ? B.radius : 0)) continue;
+    bool own = same(s, t, i); const Body& B = BODIES[i]; V3 c = s.sky.pos[i] - s.sky.pos[s.ref] - s.pos; double l = c.len(), safe = B.radius * (i == 0 ? (own ? 1.3 : 2.5) : 1.12) + (own ? 0 : 30000);
+    if ((own && t.type == Target::World) || l > far * 1.001 + (own ? B.radius : 0)) continue;
     c *= 1 / l; double half = l > safe ? std::asin(safe / l) : PI / 2 + .12, off = angleBetween(out, c);
-    if (i == t.body && off < half && far < l) continue; // for a place on this world's near side the straight line is fine
+    if (own && off < half && far < l) continue; // for a place on this world's near side the straight line is fine
     if (off < half) { V3 side = flat(out, c); if (side.len2() < 1e-10) side = cross(V3{0, 1, 0}, c); out = c * std::cos(half) + side.unit() * std::sin(half); }
   }
   return far;
@@ -75,30 +75,30 @@ void Autopilot::update(Commands& cmd) {
   } else if (phase == Travel) {
     if (!t) return stop();
     if (!s.light()) return stop("Light drive switched off.");
-    V3 a; double far = course(t, a), off = point(a, cmd); s.lv() = top; const Body& B = BODIES[t.body]; double R = B.radius, slow = 6e5 / s.limit(); // barely moving while the nose swings round
+    V3 a; double far = course(t, a), off = point(a, cmd); s.lv() = top; const Body& B = BODIES[t.body]; bool there = s.ref == t.body && same(s, t, s.ref); double R = radius(t), slow = 6e5 / s.limit(); // barely moving while the nose swings round
     s.throttle = off > .35 ? slow : off > .05 ? .2 : 1;
     if (t.type == Target::World && t.body == SATURN && far < R * 400) { // stop above the sunlit side of the rings, clear of them
       V3 pole = s.sky.rot[t.body] * V3{0, 1, 0}, spot = flat(s.pos + s.sky.pos[s.ref] - s.sky.pos[t.body], pole).unit(); double sunny = dot(pole, s.sky.pos[t.body]) < 0 ? 1 : -1;
       V3 to = (spot + pole * (sunny * .42)).unit() * (R * 3.1) + s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos; double gap = to.len(), o = point(to / gap, cmd);
-      s.throttle = o > .35 ? slow : std::min(1., std::max(2000., gap / Ship::REACT) / s.limit());
+      s.throttle = o > .35 ? slow : std::min(1., std::max(2000., gap / s.react()) / s.limit());
       if (gap < R * .02) { arrive(); s.hold = Hold::In; stop("Arrived at Saturn. You are in orbit above the rings."); }
     } else if (t.type == Target::World) { // glide to the parking height instead of the surface
-      double halt = R + std::max(s.cruiseFloor(t.body) * 1.6, R * (B.kind == Kind::Star ? .8 : .32)), gap = far - halt; s.throttle = std::min(s.throttle, std::max(400., gap / Ship::REACT) / s.limit());
-      if (gap < std::max(1500., R * .004) || (s.around.alt + R < halt && s.ref == t.body)) { arrive(); stop("Arrived at " + t.name + ". You are in orbit."); }
+      double halt = R + std::max(s.cruiseFloor(t.body) * 1.6, R * (B.kind == Kind::Star ? .8 : .32)), gap = far - halt; s.throttle = std::min(s.throttle, std::max(400., gap / s.react()) / s.limit());
+      if (gap < std::max(1500., R * .004) || (s.around.alt + R < halt && there)) { arrive(); stop("Arrived at " + t.name + ". You are in orbit."); }
     } else if (t.type == Target::Circle) {
       if (!t.axis && s.ref == t.body && far < t.radius) s.ride = cross(s.sky.omega[t.body], gate(s, t)); // a fixed place moves with the turning world
-      s.throttle = std::min(s.throttle, std::max(300., far / Ship::REACT) / s.limit());
+      s.throttle = std::min(s.throttle, std::max(300., far / s.react()) / s.limit());
       if (far < std::max(400., t.radius * 2e-5) && s.ref == t.body) {
         s.setMode(Mode::Main); s.pos = gate(s, t); s.startKeep(!t.axis, t.axis); if (!t.axis) s.hold = Hold::In;
         stop(t.axis ? std::string("In orbit around ") + B.name + "." : std::string("Holding still above one place on ") + B.name + ".");
       }
     } else if (t.type == Target::Station) { // ride along with the station and close the gap at a pace that shrinks with it
-      if (!s.mate) { if (s.ref == t.body && s.around.alt < 3e6) return stop("The station is out of reach."); s.throttle = std::min(s.throttle, std::max(400., far - 7.5e6) / Ship::REACT / s.limit()); return; }
-      s.ride = s.mate->vel; double gap = far - 420; s.throttle = std::min(s.throttle, std::max(12., gap / Ship::REACT) / s.limit());
+      if (!s.mate) { if (s.ref == t.body && s.around.alt < 3e6) return stop("The station is out of reach."); s.throttle = std::min(s.throttle, std::max(400., far - 7.5e6) / s.react() / s.limit()); return; }
+      s.ride = s.mate->vel; double gap = far - 420; s.throttle = std::min(s.throttle, std::max(12., gap / s.react()) / s.limit());
       if (gap < 15) { V3 v = s.mate->vel; s.setMode(Mode::Main); s.vel = v; stop("You are beside the station and moving with it. Dock by hand."); }
     } else if (s.ref == t.body) { // stop above the site
       double floor = s.cruiseFloor(t.body); V3 over = siteDir(s, t) * (R + floor * 1.25) - s.pos; double gap = over.len();
-      if (gap < std::max(R * 1.5, floor * 6)) { double o = point(over / gap, cmd); s.throttle = o > .5 ? slow : std::min(1., std::max(300., gap / Ship::REACT) / s.limit()); }
+      if (gap < std::max(R * 1.5, floor * 6)) { double o = point(over / gap, cmd); s.throttle = o > .5 ? slow : std::min(1., std::max(300., gap / s.react()) / s.limit()); }
       if (gap < std::max(2500., floor * .12) || (s.around.alt < floor * 1.3 && gap < floor * 1.5)) {
         s.setMode(Mode::Main); s.vel = s.airVelocity(); auto no = s.setMode(Mode::Hover); if (!no.empty()) return stop(no); phase = Descend;
       }
@@ -133,7 +133,8 @@ void Autopilot::landing(Commands& cmd) {
   }
 }
 
-Target bodyTarget(int b) { Target t; t.type = Target::World; t.body = b; t.name = BODIES[b].name; return t; }
+Target bodyTarget(int b) { if (!b) return starTarget(0); Target t; t.type = Target::World; t.body = b; t.name = BODIES[b].name; return t; }
+Target starTarget(int k) { Target t; t.type = Target::World; t.star = k; t.name = STARS[k].name; return t; }
 Target siteTarget(const Site& p) { Target t; t.type = Target::Place; t.body = p.body; t.name = p.name; t.site = p; return t; }
 Target stationTarget() { Target t; t.type = Target::Station; t.body = EARTH; t.name = "Meridian Station"; return t; }
 Target fixedOrbit(int b, double lat, double lon) {

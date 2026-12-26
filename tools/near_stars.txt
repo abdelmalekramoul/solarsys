@@ -1,0 +1,192 @@
+# The stars the ship can fly to: everything that shines like a star within 30 light-years, as far as the lists of astronomers go.
+# name | light-years | right ascension | declination | type | mass in Suns | apparent brightness (V) | distance from the first star of the system in AU | note
+# Brown dwarfs are left out: they are not stars. Very tight pairs are one entry.
+Proxima Centauri|4.2465|14 29 43.0|-62 40 46|M5.5V|0.122|11.09||The nearest star to the Sun. A small red star that flares often, with at least one planet the size of the Earth.
+Alpha Centauri A|4.3441|14 39 36.5|-60 50 02|G2V|1.079|0.01||Almost a twin of the Sun, and the third brightest star of our night sky.
+Alpha Centauri B|4.3441|14 39 36.5|-60 50 02|K1V|0.909|1.34|23.4|It circles its bigger sister once in 80 years.
+Barnard's Star|5.9629|17 57 48.5|+04 41 36|M4.0V|0.144|9.53||It crosses our sky faster than any other star: the width of the Moon in 180 years.
+Wolf 359|7.856|10 56 29.2|+07 00 53|M6.0V|0.090|13.44||One of the faintest stars known nearby. A thousand of them give less light than the Sun.
+Lalande 21185|8.3044|11 03 20.2|+35 58 12|M2.0V|0.390|7.47||
+Sirius A|8.7094|06 45 08.9|-16 42 58|A1V|2.063|-1.46||The brightest star of our night sky: 25 times the light of the Sun.
+Sirius B|8.7094|06 45 08.9|-16 42 58|DA2|1.018|8.44|19.8|A white dwarf: the mass of the Sun, packed into a ball smaller than the Earth.
+UV Ceti A|8.770|01 39 01.3|-17 57 01|M5.5V|0.102|12.54||
+UV Ceti B|8.770|01 39 01.3|-17 57 01|M6.0V|0.100|12.99|5.1|Its flares can make it many times brighter within seconds.
+Ross 154|9.7063|18 49 49.4|-23 50 10|M3.5V|0.17|10.43||
+Ross 248|10.3057|23 41 54.7|+44 10 30|M5.5V|0.136|12.29||
+Epsilon Eridani|10.4749|03 32 55.8|-09 27 30|K2V|0.820|3.73||A young star, less than a billion years old, inside wide belts of dust.
+Lacaille 9352|10.7241|23 05 52.0|-35 51 11|M0.5V|0.486|7.34||
+Ross 128|11.0074|11 47 44.4|+00 48 16|M4.0V|0.168|11.13||
+EZ Aquarii A|11.109|22 38 33.4|-15 17 57|M5.0V|0.11|13.33||
+EZ Aquarii B|11.109|22 38 33.4|-15 17 57|M5.0V|0.11|13.27|1.2|
+61 Cygni A|11.4039|21 06 53.9|+38 44 58|K5.0V|0.70|5.21||The first star whose distance was ever measured, by Friedrich Bessel in 1838.
+61 Cygni B|11.4039|21 06 55.3|+38 44 31|K7.0V|0.63|6.03||
+Procyon A|11.463|07 39 18.1|+05 13 30|F5IV|1.499|0.38||A star close to the end of its calm life. It has begun to swell.
+Procyon B|11.463|07 39 18.1|+05 13 30|DQ6.5|0.602|10.70|15|A white dwarf: the bare core that is left of a star like the Sun.
+Struve 2398 A|11.4908|18 42 46.7|+59 37 49|M3.0V|0.334|8.90||
+Struve 2398 B|11.4908|18 42 46.9|+59 37 37|M3.5V|0.248|9.69||
+Groombridge 34 A|11.6191|00 18 22.9|+44 01 23|M1.5V|0.38|8.08||
+Groombridge 34 B|11.6191|00 18 22.9|+44 01 23|M3.5V|0.15|11.06|147|
+DX Cancri|11.6797|08 29 49.5|+26 46 37|M6.5V|0.09|14.78||
+Epsilon Indi|11.8670|22 03 21.7|-56 47 10|K5V|0.754|4.69||
+Tau Ceti|11.9118|01 44 04.1|-15 56 15|G8.5V|0.783|3.49||A calm star like the Sun, a little smaller and much older.
+GJ 1061|11.9839|03 35 59.7|-44 30 45|M5.5V|0.113|13.09||
+YZ Ceti|12.1222|01 12 30.6|-16 59 56|M4.5V|0.130|12.02||
+Luyten's Star|12.3485|07 27 24.5|+05 13 33|M3.5V|0.26|9.86||
+Teegarden's Star|12.4970|02 53 00.9|+16 52 53|M6.5V|0.08|15.14||
+Kapteyn's Star|12.8308|05 11 40.6|-45 01 06|M1.5V|0.281|8.84||A very old visitor from the halo of the galaxy. It circles the Milky Way the wrong way round.
+Lacaille 8760|12.9472|21 17 15.3|-38 52 03|M0.0V|0.60|6.67||
+SCR 1845-6357|13.0638|18 45 05.3|-63 57 48|M8.5V|0.07|17.39||
+Kruger 60 A|13.0724|22 27 59.5|+57 41 45|M3.0V|0.271|9.79||
+Kruger 60 B|13.0724|22 27 59.5|+57 41 45|M4.0V|0.176|11.41|9.5|
+DENIS J1048-3956|13.1932|10 48 14.7|-39 56 06|M8.5V|0.08|17.39||
+Ross 614 A|13.363|06 29 23.4|-02 48 50|M4.5V|0.223|11.15||
+Ross 614 B|13.363|06 29 23.4|-02 48 50|M5.5V|0.111|14.23|4|
+Wolf 1061|14.0500|16 30 18.1|-12 39 45|M3.0V|0.294|10.07||
+Van Maanen's Star|14.0718|00 49 09.9|+05 23 19|DZ7|0.67|12.38||The nearest white dwarf that lives alone. It is no bigger than the Earth.
+Gliese 1|14.1747|00 05 24.4|-37 21 27|M1.5V|0.46|8.55||
+TZ Arietis|14.5780|02 00 13.2|+13 03 08|M4.5V|0.14|12.27||
+Wolf 424 A|14.595|12 33 17.2|+09 01 15|M5.5V|0.143|13.18||
+Wolf 424 B|14.595|12 33 17.2|+09 01 15|M7V|0.131|13.17|4.1|
+Gliese 687|14.8395|17 36 25.9|+68 20 21|M3.0V|0.401|9.17||
+Gliese 674|14.8492|17 28 39.9|-46 53 43|M3.0V|0.35|9.38||
+LHS 292|14.8706|10 48 12.6|-11 20 14|M6.5V|0.08|15.60||
+Gliese 876|15.2382|22 53 16.7|-14 15 49|M3.5V|0.37|10.17||
+LHS 288|15.7586|10 44 21.2|-61 12 36|M5.5V|0.11|13.90||
+GJ 1002|15.8060|00 06 43.8|-07 32 22|M5.5V|0.11|13.76||
+Groombridge 1618|15.8857|10 11 22.1|+49 27 15|K7.0V|0.67|6.59||
+Gliese 412 A|15.9969|11 05 28.6|+43 31 36|M1.0V|0.48|8.77||
+WX Ursae Majoris|15.9969|11 05 30.4|+43 31 18|M5.5V|0.10|14.48||
+AD Leonis|16.1939|10 19 36.4|+19 52 10|M3.0V|0.40|9.32||
+Gliese 832|16.2005|21 33 34.0|-49 00 32|M1.5V|0.45|8.66||
+Gliese 682|16.3328|17 37 03.7|-44 19 09|M4V|0.27|10.95||
+Keid A|16.3330|04 15 16.3|-07 39 10|K0.5V|0.84|4.43||Also called 40 Eridani: three stars of three very different kinds.
+Keid B|16.3330|04 15 21.8|-07 39 29|DA4|0.573|9.52||The first white dwarf ever seen, by William Herschel in 1783.
+Keid C|16.3330|04 15 21.5|-07 39 22|M4V|0.204|11.24||
+EV Lacertae|16.4761|22 46 49.7|+44 20 02|M3.5V|0.35|10.22||In 2008 it threw out a flare thousands of times stronger than any seen on the Sun.
+70 Ophiuchi A|16.7074|18 05 27.4|+02 29 59|K0V|0.90|4.21||
+70 Ophiuchi B|16.7074|18 05 27.4|+02 29 59|K5V|0.70|6.01|23|
+Altair|16.730|19 50 47.0|+08 52 06|A7V|1.79|0.77||It turns once in nine hours, so fast that it bulges at the middle.
+EI Cancri A|16.800|08 58 15.2|+19 45 47|M5.5V|0.12|14.06||
+EI Cancri B|16.800|08 58 15.2|+19 45 47|M6V|0.10|14.92|14|
+Gliese 3379|16.9861|06 00 03.5|+02 42 24|M3.5V|0.231|11.31||
+Gliese 445|17.1368|11 47 41.4|+78 41 28|M3.5V|0.14|10.79||The Voyager 1 probe will pass this star in about 40,000 years.
+2MASS J1540-5101|17.3738|15 40 43.5|-51 01 36|M7V|0.090|15.26||
+Gliese 526|17.7263|13 45 43.8|+14 53 29|M1V|0.28|8.46||
+Stein 2051 A|17.9925|04 31 11.5|+58 58 37|M4V|0.252|11.04||
+Stein 2051 B|17.9925|04 31 12.6|+58 58 41|DC5|0.675|12.43||In 2017 the Hubble telescope weighed this white dwarf by watching it bend the light of a star behind it.
+Gliese 251|18.2146|06 54 49.0|+33 16 05|M3V|0.360|10.02||
+LP 816-60|18.3305|20 52 33.0|-16 58 29|M3.5V|0.224|11.50||
+LSR J1835+3259|18.5534|18 35 37.9|+32 59 55|M8.5V|0.075|18.27||
+Gliese 205|18.6042|05 31 27.4|-03 40 38|M1V|0.556|7.95||
+Gliese 229|18.7906|06 10 34.6|-21 51 53|M1.5V|0.579|8.14||
+Sigma Draconis|18.7993|19 32 21.6|+69 39 40|K0V|0.85|4.67||
+Ross 47|18.8883|05 42 09.3|+12 29 21|M4V|0.35|11.57||
+Gliese 570 A|19.1987|14 57 28.0|-21 24 56|K4V|0.802|5.64||
+Gliese 570 B|19.1987|14 57 28.0|-21 24 56|M1.5V|0.55|8.30|150|
+Gliese 693|19.2078|17 46 32.4|-57 19 09|M3V|0.26|10.76||
+Gliese 754|19.2724|19 20 48.0|-45 33 30|M4V|0.173|12.23||
+Gliese 908|19.2745|23 49 12.5|+02 24 04|M1V|0.37|8.98||
+Gliese 752 A|19.2922|19 16 55.3|+05 10 08|M2.5V|0.46|9.10||
+VB 10|19.2922|19 16 57.6|+05 09 02|M8V|0.075|17.45||One of the smallest stars there can be. With less mass it would not shine at all.
+Gliese 588|19.2996|15 32 12.9|-41 16 32|M2.5V|0.43|9.31||
+Eta Cassiopeiae A|19.3314|00 49 06.3|+57 48 55|G0V|0.972|3.46||
+Eta Cassiopeiae B|19.3314|00 49 06.3|+57 48 55|K7V|0.57|7.51|71|
+36 Ophiuchi A|19.4185|17 15 20.9|-26 36 09|K1.5V|0.85|5.07||
+36 Ophiuchi B|19.4185|17 15 20.9|-26 36 09|K1V|0.85|5.08|88|
+36 Ophiuchi C|19.4185|17 16 13.4|-26 32 46|K5V|0.71|6.32||
+YZ Canis Minoris|19.5330|07 44 40.2|+03 33 09|M4V|0.308|11.19||
+GJ 1005 A|19.577|00 15 28.1|-16 08 02|M3.5V|0.179|11.60||
+GJ 1005 B|19.577|00 15 28.1|-16 08 02|M5V|0.112|14.02|1.8|
+HR 7703 A|19.609|20 11 11.9|-36 06 04|K2.5V|0.65|5.31||
+HR 7703 B|19.609|20 11 11.9|-36 06 04|M4V|0.24|11.50|43|
+82 Eridani|19.7045|03 19 55.7|-43 04 11|G8V|0.70|4.26||
+Gliese 268|19.7414|07 10 01.8|+38 31 46|M4.5V|0.226|11.48||
+Delta Pavonis|19.893|20 08 43.6|-66 10 55|G8IV|1.051|3.55||The nearest star like the Sun that is starting to grow old and swell.
+Gliese 784|20.1062|20 13 53.4|-45 09 50|M0V||7.97||
+G 240-72|20.2588|17 48 08.2|+70 52 35|DX9||14.22||
+Gliese 555|20.3947|14 34 16.8|-12 31 10|M4.0V||11.32||
+EQ Pegasi A|20.4277|23 31 52.2|+19 56 14|M3.5V||10.35||
+EQ Pegasi B|20.4277|23 31 52.2|+19 56 14|M4.5V||12.4|36|
+Gliese 581|20.5494|15 19 26.8|-07 43 20|M3.0V||10.57||
+Gliese 338 A|20.6575|09 14 22.8|+52 41 12|M0V||7.64||
+Gliese 338 B|20.6575|09 14 22.8|+52 41 12|K7V||7.70|110|
+LHS 2090|20.7388|09 00 23.6|+21 50 05|M6.5V||16.10||
+Furuhjelm 46 A|20.82|17 12 07.9|+45 39 57|M3V||9.93||
+Furuhjelm 46 B|20.82|17 12 07.9|+45 39 57|M3.5V||10.35|4.7|
+LP 944-20|20.9615|03 39 35.2|-35 25 44|M9V||18.69||
+LP 658-2|21.0102|05 55 09.5|-04 10 07|DZ11||14.45||
+GL Virginis|21.0832|12 18 59.4|+11 07 34|M5V||13.79||
+Gliese 625|21.1309|16 25 24.6|+54 18 15|M2.0V||10.17||
+Gliese 644 A|21.1961|16 55 25.2|-08 19 21|M3V||9.74||
+Gliese 644 B|21.1961|16 55 25.2|-08 19 21|M4V||10.0|1.5|
+Gliese 643|21.1961|16 55 25.2|-08 19 21|M3.5V||11.74|470|
+VB 8|21.1961|16 55 25.2|-08 19 21|M7.0V||16.80|1400|
+GJ 1128|21.2121|09 42 46.3|-68 53 06|M4.0V||12.78||
+HD 219134|21.3364|23 13 17.0|+57 10 06|K3V||5.574||At least five planets are known here, two of them rocky.
+GJ 3737|21.7324|12 38 49.1|-38 22 53|M4.5V||12.74||
+Gliese 408|22.0081|11 00 04.3|+22 49 59|M3.0V||10.02||
+Xi Bootis A|22.0109|14 51 23.4|+19 06 02|G8V||4.70||
+Xi Bootis B|22.0109|14 51 23.4|+19 06 02|K4V||6.97|33|
+Gliese 299|22.079|08 11 57.6|+08 46 22|M4.5V||12.83||
+GJ 3522|22.08|08 58 56.3|+08 28 26|M3.5V||10.92||
+Gliese 829|22.1129|21 29 36.8|+17 38 36|M3V||10.30||
+Scholz's Star|22.17|07 20 03.3|-08 46 50|M9.5V||18.3||About 70,000 years ago it passed less than one light-year from the Sun.
+LTT 1445 A|22.3867|03 01 51.4|-16 35 36|M3.0V||11.22||
+LTT 1445 B|22.3867|03 01 51.4|-16 35 36|M3.5V||11.37|34|
+Gliese 880|22.3973|22 56 34.8|+16 33 12|M2.0V||8.64||
+Gliese 402|22.7225|10 50 52.0|+06 48 29|M5.0V||11.68||
+Gliese 393|22.9534|10 28 55.6|+00 50 28|M2.5V||9.65||
+Gliese 809|22.9600|20 53 19.8|+62 09 16|M2.0V||8.60||
+LSPM J2146+3813|22.9858|21 46 22.1|+38 13 05|M5V||12.8||
+LHS 3003|23.003|14 56 38.3|-28 09 47|M7.0V||17.14||
+GJ 1068|23.1816|04 10 28.1|-53 36 08|M4.5V||13.58||
+GJ 1286|23.4074|23 35 10.5|-02 23 21|M5.5V||14.69||
+Gliese 105 A|23.5599|02 36 04.9|+06 53 13|K3V||5.82||
+Gliese 105 B|23.5599|02 36 04.9|+06 53 13|M4.5V||11.66|1200|
+Gliese 105 C|23.5599|02 36 04.9|+06 53 13|M6V||16.9|17|
+GJ 4274|23.5955|22 23 07.0|-17 36 26|M4.5V||13.30||
+Gliese 667 A|23.6232|17 18 57.2|-34 59 23|K3V||7.07||From its planets you would see three suns in the sky.
+Gliese 667 B|23.6232|17 18 57.2|-34 59 23|K5V||8.02|12.6|
+Gliese 667 C|23.6232|17 18 57.2|-34 59 23|M1.5V||11.03|230|
+HD 4628|24.250|00 48 23.0|+05 16 50|K2.5V||5.75||
+Beta Hydri|24.327|00 25 45.1|-77 15 15|G2IV||2.79||What the Sun will look like in about two billion years.
+GJ 3991|24.784|17 09 32.0|+43 40 49|M3.5V||13.67||
+TW Piscis Austrini|24.7929|22 56 24.2|-31 33 56|K5V||6.48||
+107 Piscium|24.805|01 42 29.8|+20 16 07|K1V||5.24||
+G 141-36|24.8445|18 48 17.5|+07 41 21|M6V||16.0||
+Gliese 514|24.8782|13 29 59.8|+10 22 38|M1.0V||9.02||
+GJ 4053|24.9254|18 18 57.2|+66 11 33|M4.5V||13.46||
+Mu Cassiopeiae|25.033|01 08 16.4|+54 55 13|G5V||5.14||
+Vega|25.045|18 36 56.3|+38 47 01|A0V|2.15|0.03||It was the pole star 14,000 years ago, and will be again.
+Fomalhaut|25.126|22 57 39.0|-29 37 20|A3V|1.92|1.16||A young star inside a huge ring of dust.
+Gliese 673|25.1575|17 25 45.2|+02 06 41|K7V||7.492||
+Tabit|26.316|04 49 50.4|+06 57 41|F6V||3.16||Also called Pi3 Orionis: the brightest star of Orion's shield.
+G 99-47|26.474|05 56 25.5|+05 21 48|DA8.9||14.105||
+Gliese 293|26.6439|07 53 08.1|-67 47 31|DC8.8||12.726||
+p Eridani A|26.7334|01 39 47.6|-56 11 47|K2V||5.82||
+p Eridani B|26.7334|01 39 47.6|-56 11 47|K2V||5.95|64|
+Gliese 884|26.8502|23 00 16.1|-22 31 28|K7V||7.88||
+Chi Draconis|27.17|18 21 03.4|+72 43 58|F7V||3.57||
+WD 2359-434|27.176|00 02 10.7|-43 09 55|DA5.8||12.9||
+Mu Herculis|27.197|17 46 27.5|+27 43 15|G5IV||3.42||
+Wolf 489|27.2349|13 36 31.8|+03 40 45|DZ10||14.7||
+Gliese 185|27.2766|05 02 28.5|-21 15 24|K7V||8.3||
+Chara|27.634|12 33 44.5|+41 21 27|G0V||4.24||Also called Beta Canum Venaticorum. Few stars are more like the Sun.
+Gliese 318|27.7826|08 41 32.4|-32 56 33|DA5.5||11.9||
+61 Virginis|27.836|13 18 24.3|-18 18 40|G7V||4.74||
+GJ 1276|27.8436|22 53 53.3|-06 46 54|DZ11||15.7||
+Zeta Tucanae|28.073|00 20 04.3|-64 52 29|F9.5V||4.23||
+Chi1 Orionis|28.256|05 54 23.0|+20 16 34|G0V||4.39||
+Alula Australis A|28.49|11 18 10.9|+31 31 45|F8.5V||4.41||The first pair of stars shown to circle each other by the law of gravity.
+Alula Australis B|28.49|11 18 10.9|+31 31 45|G2V||4.87|21|
+Gliese 250|28.5373|06 52 18.1|-05 10 25|K3V||6.58||
+41 Arae|28.673|17 19 03.8|-46 38 10|G8V||5.55||
+HD 192310|28.739|20 15 17.4|-27 01 59|K2V||5.73||
+HR 1614|28.8451|05 00 49.0|-05 45 13|K3V||6.22||
+Gamma Leporis A|29.0004|05 44 27.8|-22 26 54|F6V||3.59||
+Gamma Leporis B|29.0004|05 44 27.8|-22 26 54|K2V||6.17|870|
+Delta Eridani|29.644|03 43 14.9|-09 45 48|K0IV||3.52||
+LHS 1126|29.6701|00 41 26.0|-22 21 02|DQ9||14.5||
+Gliese 283|29.8285|07 40 20.8|-17 24 49|DA6||13.061||
+Groombridge 1830|29.9145|11 52 58.8|+37 43 07|G8V||6.42||A very old star that rushes past us on its way through the halo of the galaxy.
+Beta Comae Berenices|29.998|13 11 52.4|+27 52 41|G0V||4.23||

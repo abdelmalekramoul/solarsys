@@ -3,7 +3,7 @@ using namespace gl;
 static V3 grayV(double v) { return {v, v, v}; }
 
 Quality quality(int l) {
-  static const Quality Q[4] = {{.5, 2, 1.4, 1024, 7, 2048, .35, 2, 0, false, 2}, {.67, 2, 1.8, 1536, 9, 4096, .5, 2, 1, false, 3}, {.85, 4, 2.4, 2048, 12, 8192, .8, 2, 2, false, 4}, {1, 4, 3.4, 4096, 18, 8192, 1.3, 1, 2, true, 5}}; return Q[clampv(l, 0, 3)];
+  static const Quality Q[4] = {{.5, 2, 1.4, 1024, 7, 2048, .35, 2, 0, false, 2, .28}, {.67, 2, 1.8, 1536, 9, 4096, .5, 2, 1, false, 3, .5}, {.85, 4, 2.4, 2048, 12, 8192, .8, 2, 2, false, 4, .75}, {1, 4, 3.4, 4096, 18, 8192, 1.3, 1, 2, true, 5, 1}}; return Q[clampv(l, 0, 3)];
 }
 static const char* PHOTOS[] = {"p_taurus", "p_apollo17", "p_tranquility", "p_hadley", "p_tycho", "p_copernicus", "p_jezero"}; // survey patches that come with their own photograph
 
@@ -24,9 +24,9 @@ static TexP soilTexture() { // close-up ground: a seamless square of soil with g
   return texture(n, n, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, o.data(), Repeat | Mips);
 }
 
-World::World(int level) : q(quality(level)), pools(q.ground), sun(q.storms) {
-  q.maps = std::min(q.maps, caps.maxTex); q.shadow = std::min(q.shadow, caps.maxTex); globe = sphere(128, 64); soil = soilTexture(); clouds = pixel(0, 0, 0); night = pixel(0, 0, 0); milky = pixel(0, 0, 0);
-  load(milky, "sky/milkyway.webp", true, false, 0, RepeatX); load(clouds, "maps/earth_clouds.webp", false, true, q.maps, RepeatX); load(night, "maps/earth_night.webp", false, true, std::min(q.maps, 4096), RepeatX);
+World::World(int level) : q(quality(level)), pools(q.ground), stars(q.stars), sun(q.storms) {
+  q.maps = std::min(q.maps, caps.maxTex); q.shadow = std::min(q.shadow, caps.maxTex); globe = sphere(128, 64); soil = soilTexture(); clouds = pixel(0, 0, 0); night = pixel(0, 0, 0);
+  load(clouds, "maps/earth_clouds.webp", false, true, q.maps, RepeatX); load(night, "maps/earth_night.webp", false, true, std::min(q.maps, 4096), RepeatX);
   { Image im = loadImage("maps/saturn_ring.png"); if (im.w) giants.ring = texture(im.w, im.h, GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE, im.px.data(), Mips); }
   for (int i = 1; i < N_BODIES; i++) { auto& x = visuals[i]; auto& b = BODIES[i]; x.map = pixel(255, 255, 255, 255, true); x.deckMap = x.map; x.slopes = pixel(128, 128, 128); x.tint = rgb(b.color); x.deckTint = rgb(b.deckColor); if (!b.map) x.loaded = true; }
   GLenum half = GL_RGBA16F; transmit = target(256, 64, half); multi = target(32, 32, half); skyLight = target(64, 1, half); meter = target(64, 64, half, 0, false, 0, Mips); for (auto& e : expose) e = target(1, 1, half, 0, false, 0, Nearest);
@@ -39,7 +39,7 @@ World::World(int level) : q(quality(level)), pools(q.ground), sun(q.storms) {
 World::~World() { for (auto& v : visuals) v.surface.reset(); }
 
 void World::load(TexP& t, const std::string& path, bool srgb, bool gray, int maxW, int flags, std::function<void(const Baked&)> then, bool color) {
-  TexP* where = &t; bool smooth = path.find("jupiter") != std::string::npos || path.find("saturn") != std::string::npos || path.find("milky") != std::string::npos || path.find("venus_clouds") != std::string::npos || path.find("titan") != std::string::npos; // soft clouds show the blocks of a packed picture
+  TexP* where = &t; bool smooth = path.find("jupiter") != std::string::npos || path.find("saturn") != std::string::npos || path.find("venus_clouds") != std::string::npos || path.find("titan") != std::string::npos; // soft clouds show the blocks of a packed picture
   pools.cpu.add(-5, [where, path, srgb, gray, maxW, flags, then, smooth, color] { Image im = loadImage(path, maxW); auto b = std::make_shared<Baked>(); V3 hue; bool one = color && caps.etc && im.w && nearlyGray(im, hue); if (im.w) *b = bake(std::move(im), srgb && !one, gray || one, !smooth && caps.etc); if (one) { b->gray = true; b->hue = hue; } return [where, b, flags, then] { if (!b->w) return; auto x = std::make_shared<Tex>(); upload(*x, *b, flags); *where = x; if (then) then(*b); }; });
 }
 void World::prepare(int i) { // starts loading a world's maps; safe to call often
@@ -67,10 +67,10 @@ void World::pass(const char* name, const Target* t, const Params& p, const std::
 
 void World::place(const Sky& sky, const CameraState& c) { // lines the whole Solar System up around the camera
   eye.quat = c.quat; eye.fov = c.fov; eye.h = scaledH; eye.w = scaledW; eye.tanY = std::tan(c.fov * DEG / 2); eye.tanX = eye.tanY * W / std::max(1, H); double perRad = scaledH / (2 * eye.tanY); time = sky.t;
-  const V3& ref = sky.pos[c.ref]; double au = std::max(.05, (ref + c.pos).len() / AU), gain = std::pow(clamp(au, .05, 45), 1.65); // the eye gets used to weaker light further out
+  const V3& ref = sky.pos[c.ref]; const Star& home = STARS[sky.home]; double au = std::max(.05, (ref + c.pos).len() / AU / std::sqrt(home.L)), gain = std::pow(clamp(au, .05, 45), 1.65); // the eye gets used to weaker light further out
   for (int i = 0; i < N_BODIES; i++) { auto& x = visuals[i]; x.rel = sky.pos[i] - ref - c.pos; x.dist = x.rel.len(); double R = BODIES[i].radius; x.px = x.dist <= R ? 1e6 : std::asin(R / x.dist) * perRad; if (i) { double r = sky.pos[i].len(); x.sun = -sky.pos[i] / r; x.energy = SUN_POWER / sq(r / AU) * gain; } }
   insideOf = -1; for (int i = 0; i < N_BODIES; i++) if (BODIES[i].open() && visuals[i].dist <= BODIES[i].radius) { depthIn = visuals[i].dist / rim(i, sky); if (depthIn < 1) insideOf = i; }
-  sunDir = visuals[0].rel.unit(); energyHere = SUN_POWER / (au * au) * gain;
+  sunFar = au; { V3 a = starTint(home.T), b = starTint(STARS[0].T); sunTint = sky.home ? V3{a.x / b.x, a.y / b.y, a.z / b.z} : V3{1, 1, 1}; } sunDir = visuals[0].rel.unit(); energyHere = SUN_POWER / (au * au) * gain;
 
   double n = Eye::NEAR, f = Eye::FAR, d = f - n; M4 P; for (double& v : P.m) v = 0;
   P.m[0] = 1 / eye.tanX; P.m[5] = 1 / eye.tanY; P.m[11] = -1; if (caps.reversed) { P.m[10] = n / d; P.m[14] = f * n / d; } else { P.m[10] = -(f + n) / d; P.m[14] = -2 * f * n / d; }
@@ -131,8 +131,8 @@ void World::choosePatches(int i, Params& s) const { // the two best photographs 
 }
 void World::lightThings(const V3& at) { // what the ship and other built things are lit by: Sun, sky, and the world below
   int best = 1; double k = 0; for (int i = 1; i < N_BODIES; i++) { double s = BODIES[i].radius / (visuals[i].rel - at).len(); if (s > k) { k = s; best = i; } } k = std::min(1., k);
-  auto& b = BODIES[best]; V3 c = rgb(b.color), around; groundTint = c * (b.albedo * 1.1 / std::max(.05, .3 * c.x + .5 * c.y + .2 * c.z)); solid.set("uGround", groundTint); solid.set("uSunDir", sunDir); solid.set("uSunLight", sunHere * energyHere); solid.set("uSunRaw", grayV(energyHere)); solid.set("uUp", (at - visuals[best].rel).unit());
-  double blaze = clamp((BODIES[0].radius / visuals[0].dist - .1) / .6, 0, 1); around = V3{.5, .24, .09} * blaze + grayV(.16 * solid.v["uLampOn"].f[0]); // next to the Sun, burning gas on every side lights the shadows
+  auto& b = BODIES[best]; V3 c = rgb(b.color), around; groundTint = c * (b.albedo * 1.1 / std::max(.05, .3 * c.x + .5 * c.y + .2 * c.z)); solid.set("uGround", groundTint); solid.set("uSunDir", sunDir); solid.set("uSunLight", sunHere * energyHere); solid.set("uSunRaw", sunTint * energyHere); solid.set("uUp", (at - visuals[best].rel).unit());
+  double blaze = clamp((BODIES[0].radius / visuals[0].dist - .1) / .6, 0, 1); around = V3{.5 * sunTint.x, .24 * sunTint.y, .09 * sunTint.z} * blaze + V3{.8, .9, 1.1} * (.035 * smooth(1.8, 3.2, std::log10(sunFar))) + grayV(.16 * solid.v["uLampOn"].f[0]); // next to the Sun, burning gas on every side lights the shadows; between the stars only their faint light is left
   if (insideOf >= 0) { V3 up = (at - visuals[insideOf].rel).unit(), l = deep.light; solid.set("uAround", l * 1.5); solid.set("uUp", up); solid.set("uSunDir", -up); solid.set("uSunLight", l * 1.4); solid.set("uSunRaw", V3{}); solid.set("uCap", 1, 0, 0, 0); return; } // light comes from everywhere, a little more from below
   solid.set("uAround", around); solid.set("uCap", std::sqrt(std::max(0., 1 - k * k)), k * k, airBody == best && visuals[best].dist < b.radius + (b.air ? b.air->top : 0) ? 1 : 0, 1);
 }
@@ -166,7 +166,7 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
   if (home && BODIES[home->body].kind == Kind::Rock && home->rel.len() < BODIES[home->body].radius * 3) { open(home->body, sky); auto& s = *visuals[home->body].surface; s.detail = q.detail; s.gaze.reset(); s.update(home->rel, sky.rot[home->body], now); } // keep the ground solid under the ship while looking elsewhere
   int inI = insideOf; airBody = -1; double airK = .006; if (inI < 0) for (int i = 1; i < N_BODIES; i++) if (BODIES[i].air && BODIES[i].radius / visuals[i].dist > airK) { airK = BODIES[i].radius / visuals[i].dist; airBody = i; }
   if (!blind) useAir(airBody);
-  double seen = inI < 0 ? sunSeen(shipRel) : 0, sunSize = clamp(BODIES[0].radius / visuals[0].dist, .0001, .2); sunHere = grayV(seen); air.set("uSunSize", sunSize); post.set("uFog", 0, 0, 0, 0);
+  double seen = inI < 0 ? sunSeen(shipRel) : 0, sunSize = clamp(BODIES[0].radius / visuals[0].dist, .0001, .2); sunHere = sunTint * seen; air.set("uSunSize", sunSize); post.set("uFog", 0, 0, 0, 0);
   if (airBody >= 0) {
     auto& x = visuals[airBody]; auto& b = BODIES[airBody]; const Air& a = *b.air; air.set("uAirCenter", x.rel * .001); bool inside = x.dist < b.radius + a.top; air.v["uAir"].f[3] = inside ? std::max(moonShade(airBody, shipRel), .004) : 1;
     const Q& r = sky.rot[airBody]; V3 pole = r * V3{0, 1, 0}; post.set("uPole", pole.x, pole.y, pole.z, 1 / b.squash - 1); post.set("uToBody", mat3(r.inv())); post.set("uSun", x.sun); post.set("uSunE", grayV(x.energy)); post.set("uOvercast", airBody == EARTH ? 1. : 0.); post.set("uTimeS", std::fmod(now, 5000)); post.set("uCloudH", 5.5); post.set("uCloudTurn", 0.); post.set("tClouds", clouds);
@@ -189,13 +189,13 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
   }
   if (blind) return;
   if (inI >= 0) { auto& x = visuals[inI]; V3 lit = dayAt(inI, -x.rel), c = rgb(BODIES[inI].color); deep.update(inI, sky.rot[inI].inv() * -x.rel, depthIn, sky.rot[inI], {lit.x / std::max(c.x, .01), lit.y / std::max(c.y, .01), lit.z / std::max(c.z, .01)}, now, storm, dt); }
-  bool filter = gaze && gaze->body == 0 && gaze->filter; sun.update(visuals[0].rel, sky.rot[0], time, storm, eye, filter);
+  bool filter = gaze && gaze->body == 0 && gaze->filter; sun.update(visuals[0].rel, sky.rot[0], time, storm, eye, filter, sunTint, STARS[sky.home].T);
 
   Surface* low = near[0] > 0 ? visuals[near[0]].surface.get() : nullptr; std::vector<Caster> cast[3]; lightThings(shipRel);
   if (low && low->ready() && visuals[near[0]].dist - BODIES[near[0]].radius < 72000 && inI < 0) { auto& x = visuals[near[0]]; static const double RANGE[3] = {120, 1500, 14000}; for (int i = 0; i < 3; i++) low->casters(cast[i], sky.rot[near[0]], RANGE[i], i == 0 ? 0 : i == 1 ? 90 : 600); shadows(dot(x.rel.unit(), x.sun) < .12, x.sun, low->eye, sky.rot[near[0]], shipRel, false, cast); } else shadows(seen > 0 || inI >= 0, inI >= 0 ? -(shipRel - visuals[inI].rel).unit() : sunDir, {}, {}, shipRel, true, cast);
 
   begin(scene.get()); glDepthMask(GL_TRUE); glClearColor(0, 0, 0, 1); glClearDepthf(caps.reversed ? 0 : 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-  if (inI >= 0) deep.draw(view); else stars.draw(view, eye.quat, eye, beta, gaze && !gaze->stars, milky);
+  if (inI >= 0) deep.draw(view); else stars.draw(view, sky, -visuals[0].rel, eye.quat, eye, beta, gaze && !gaze->stars);
   // the ship and buildings first: what they cover costs nothing afterwards
   std::string soft = "#define SOFT " + std::to_string(q.soft) + "\n"; for (auto& t : things) if (t.visible && eye.sees({t.m.m[12], t.m.m[13], t.m.m[14]}, t.r)) { state(true, true, Solid, t.both ? 0 : 1); Params o; o.set("modelMatrix", t.m); program("solid", soft + t.defines + (t.mesh->instances ? "#define INSTANCED\n" : "")).use({&o, t.look, &solid, &air, &shadow, &view}); t.mesh->draw(); }
   if (inI < 0) {
@@ -216,7 +216,7 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
   if (v.z < 0 && inI < 0 && !filter) { // where the Sun sits on screen
     double sx = .5 - v.x / v.z / eye.tanX / 2, sy = .5 - v.y / v.z / eye.tanY / 2, size = BODIES[0].radius / visuals[0].dist, a = std::tan(std::min(1.4, size)) / 2, l = std::max({sunHere.x, sunHere.y, sunHere.z}), edge = clamp(1.6 - 2 * std::max(std::abs(sx - .5), std::abs(sy - .5)), 0, 1);
     double here = airBody >= 0 ? clamp(1 - (visuals[airBody].dist - BODIES[airBody].radius) / (BODIES[airBody].air->scaleHeight * 3.2), 0, 1) * clamp(BODIES[airBody].air->density * 4, 0, 1) : 0;
-    final.set("uFlare", sx, sy, edge * (l > 0 ? 1 : 0) * clamp(std::pow(.00465 / size, -.35), .25, 1.4) * clamp(1.2 - size * 9, 0, 1) * (.35 + .65 * (1 - here)), std::max(.02, 1 - here * 1.15) * clamp(.03 / size, .05, 1)); final.set("uFlareC", V3{sunHere.x, sunHere.y * .96, sunHere.z * .9}); post.set("uSunAt", sx, sy, a / eye.tanX, a / eye.tanY); post.set("uSunFar", std::min(visuals[0].dist * .5, 1e19));
+    final.set("uFlare", sx, sy, edge * (l > 0 ? 1 : 0) * clamp(std::pow(.00465 / size, -.35), .25, 1.4) * clamp(1.2 - size * 9, 0, 1) * (.35 + .65 * (1 - here)) * (1 - smooth(1.6, 4., std::log10(sunFar))), std::max(.02, 1 - here * 1.15) * clamp(.03 / size, .05, 1)); final.set("uFlareC", V3{sunHere.x, sunHere.y * .96, sunHere.z * .9}); post.set("uSunAt", sx, sy, a / eye.tanX, a / eye.tanY); post.set("uSunFar", std::min(visuals[0].dist * .5, 1e19));
   }
   final.set("uFx", V3{eye.tanX / eye.tanY, .055, std::fmod(now, 10)}); finish(dt, snap, overlay);
 }

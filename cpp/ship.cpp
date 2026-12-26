@@ -1,11 +1,12 @@
 #include "ship.h"
 
 static std::vector<double> run(int n, std::function<double(int)> f) { std::vector<double> v; for (int i = 0; i < n; i++) v.push_back(f(i)); return v; }
-const std::vector<double> LEVELS[5] = {
+const std::vector<double> LEVELS[MODES] = {
   {5, 15, 40, 80, 150, 250, 400, 700, 1200, 2000}, // hover, m/s
   {1, 2.5, 5, 10, 15, 20, 30, 45, 60, 90},         // main engines, m/s2
   run(20, [](int i) { return 1e4 * std::pow(10 * C_LIGHT / 1e4, i / 19.); }), // light drive: up to ten times the speed of light
   run(10, [](int i) { return (i + 1) * 10 * C_LIGHT; }), run(10, [](int i) { return (i + 1) * 100 * C_LIGHT; }),
+  run(10, [](int i) { return 1e4 * C_LIGHT * std::pow(1000, i / 9.); }), // star drive: up to ten million times, a minute to the nearest stars
 };
 static const V3 FEET[] = {{0, -3.05, -8.2}, {-4.1, -3.05, 4.6}, {4.1, -3.05, 4.6}};
 static const V3 HULL[] = {{0, -.8, -13}, {0, -1.5, -4}, {0, -1.2, 11}, {-9, -.4, 7}, {9, -.4, 7}, {0, 2.6, 6}}; // should never touch the ground
@@ -18,7 +19,8 @@ DayOrbit dayOrbit(int i) {
 }
 
 void Ship::teleport(int r, const V3& p, const V3& v, const Q& q, double at) {
-  ref = r; pos = p; vel = v; quat = q; omega = {}; t = at; throttle = 0; landed = false; crashed.clear(); hull = 100; skin = 280; heat = 0; cruiseSpeed = 0; still = 0;
+  if (r) goHome(0); // the planets are all at the Sun
+  atEdge = false; ref = r; pos = p; vel = v; quat = q; omega = {}; t = at; throttle = 0; landed = false; crashed.clear(); hull = 100; skin = 280; heat = 0; cruiseSpeed = 0; still = 0;
   mode = Mode::Main; hold = Hold::Steady; keep.reset(); carried = {}; events.clear(); ride = {}; bool real = sys.real; sys = {}; sys.real = real;
   sky.t = NAN; sky.update(t); measure(); gear = gearDown ? 1 : 0;
 }
@@ -99,7 +101,7 @@ void Ship::step(double real, double warp, Commands c) {
     }
   }
   sky.update(t);
-  if (!keep && !landed) changeRef();
+  if (!keep && !landed) { changeRef(); changeStar(); }
   measure();
   if ((wasInside < 1) != (around.inside < 1)) events.push_back({Event::Enter, around.inside < 1 ? 1. : 0.});
   warm(std::abs(dt)); machinery(dt, c);
@@ -134,6 +136,13 @@ void Ship::changeRef() {
   pos = p - sky.pos[n]; vel += sky.vel[ref] - sky.vel[n];
   if (light()) vel = forward() * cruiseSpeed;
   ref = n;
+}
+void Ship::changeStar() { // between the stars: measure from the nearest one
+  if (ref || pos.len() < 5 * AU) return;
+  V3 p = STARS[sky.home].at() + pos / LIGHT_YEAR; int best = sky.home; double gap = pos.len() / LIGHT_YEAR * .8;
+  for (size_t k = 0; k < STARS.size(); k++) if (double d = (STARS[k].at() - p).len(); d < gap) { gap = d; best = (int)k; }
+  if (best == sky.home) return;
+  pos -= sky.star(best); sky.move(best); sky.update(t); events.push_back({Event::NewStar, (double)best});
 }
 
 // ---- turning ----------------------------------------------------------------------------------------------
@@ -312,10 +321,13 @@ void Ship::cruise(double real, double warp, const Commands& c) {
   for (int i = 0; i < n; i++) {
     V3 nose = forward(), here = pos + sky.pos[ref]; double kick = c.boost ? BOOST : throttle, lim = INF; limitedBy = -1;
     for (int j = 0; j < N_BODIES; j++) { // slows down near worlds by itself, less when you fly away from them
-      const Body& b = BODIES[j]; V3 d = here - sky.pos[j]; double l = d.len(), gap = l - b.radius, away = dot(d, nose) / std::max(l, 1.), react = REACT * (away > 0 ? 1 - .72 * away : 1);
-      double cap = b.open() ? std::max(gap / react, std::min(b.radius * .06, std::max(b.radius * .002, l / react))) : std::max(1500., gap / react);
+      const Body& b = BODIES[j]; V3 d = here - sky.pos[j]; double l = d.len(), gap = l - b.radius, away = dot(d, nose) / std::max(l, 1.), hold = react() * (away > 0 ? 1 - .72 * away : 1);
+      double cap = b.open() ? std::max(gap / hold, std::min(b.radius * .06, std::max(b.radius * .002, l / hold))) : std::max(1500., gap / hold);
       if (cap < lim) { lim = cap; limitedBy = j; }
     }
+    if (V3 far = STARS[sky.home].at() * LIGHT_YEAR + here; far.len() > (REACH - 6) * LIGHT_YEAR) { // the ship cannot leave the neighbourhood of the Sun
+      double out = dot(far.unit(), nose), left = REACH * LIGHT_YEAR - far.len(), cap = out > .02 ? std::max(0., left / react() / out) : INF; bool was = atEdge; if (cap < lim) { lim = cap; limitedBy = EDGE; } atEdge = out > .02 && left < .05 * LIGHT_YEAR; if (atEdge && !was) events.push_back({Event::Edge, 0});
+    } else atEdge = false;
     double want = limit() * kick, goal = std::max(1., std::min(want, lim * (c.boost ? BOOST : 1))); if (want <= lim) limitedBy = -1;
     cruiseSpeed = std::max(1., cruiseSpeed) * std::pow(goal / std::max(1., cruiseSpeed), ease(goal > cruiseSpeed ? 1.5 : 3.2, dt)); // equal ratios feel equally smooth
     if (goal <= 1.01 && cruiseSpeed < 30) cruiseSpeed = 0;
@@ -333,13 +345,13 @@ void Ship::warm(double dt) {
   heat = a.density > 0 && a.inside >= 1 ? 1.74e-4 * std::sqrt(a.density / .9) * v * v * v : 0; // Sutton and Graves
   if (a.depth) {
     skin += (a.depth->kelvin - skin) * ease(.5, std::min(dt, 5.)); for (double& p : sys.part) p = skin;
-    if (!invincible && (ref == 0 || a.depth->bar > 50)) crash(ref == 0 ? "The ship evaporated in the Sun." : std::string(body().name) + "'s air crushed the ship. There is no ground here to land on.");
+    if (!invincible && (ref == 0 || a.depth->bar > 50)) crash(ref == 0 ? "The ship evaporated in " + (sky.home ? std::string(body().name) : "the Sun") + "." : std::string(body().name) + "'s air crushed the ship. There is no ground here to land on.");
     return;
   }
   // every part of the skin meets the flow at its own angle, and glows its heat away
   V3 flow = quat.inv() * a.surfaceVel.unit(); double fast = a.vSurf > 1 && !light() ? 1 : 0, belly = -flow.y * fast, front = -flow.z * fast;
   double share[4] = {std::pow(clamp(front, 0, 1), 1.5) * 1.15 + .12, clamp(belly, 0, 1) * .95 + .1, clamp(front * .75 + belly * .35, 0, 1) + .08, clamp(-front, 0, 1) * .8 + .06};
-  double sun = 3.828e26 / (4 * PI * (pos + sky.pos[ref]).len2()) * .09, ambient = a.density > 1e-4 ? a.kelvin : 0;
+  double sun = 3.828e26 / (4 * PI * sq(std::max(sunAway(), 1e6))) * .09, ambient = a.density > 1e-4 ? a.kelvin : 0;
   auto settle = [&](double T, double h) { double goal = std::max(std::pow((h + sun + 90) / (.85 * 5.67e-8), .25), ambient); return T + (goal - T) * ease(goal > T ? .5 : .12, std::min(dt, 5.)); };
   for (int i = 0; i < 4; i++) sys.part[i] = settle(std::min(sys.part[i], 3000.), heat * share[i]);
   skin = settle(std::min(skin, 3000.), heat);
@@ -351,7 +363,7 @@ void Ship::warm(double dt) {
 }
 
 void Ship::machinery(double dt, const Commands& c) {
-  double ad = std::min(std::abs(dt), 3600.), sunD = std::max((pos + sky.pos[ref]).len(), 1e8), near = 1361 * sq(AU / sunD);
+  double ad = std::min(std::abs(dt), 3600.), sunD = std::max(sunAway(), 1e8), near = 1361 * sq(AU / sunD);
   // reactor heat in, radiators and air out
   double in = 26 * sys.load * (c.boost ? 1.5 : 1) + 1.1 + near * 2.2e-4, out = 21.5 * std::pow(sys.coolant / 1000, 4) + around.density * std::sqrt(std::max(around.vSurf, 1.)) * (sys.coolant - around.kelvin) * 4e-4; bool was = sys.hot();
   double goal = clamp(sys.coolant + (in - out) * std::min(ad, 1.) * 1.6, 200, 1600); sys.coolant += (goal - sys.coolant); if (ad > 60) sys.coolant += (420 - sys.coolant) * ease(.01, ad);

@@ -1,7 +1,8 @@
 //defines {}
 precision highp float; 
 #include "depth_frag.glsl"
- in vec3 vW; out vec4 frag; uniform float uTime, uClose, uNearness; uniform vec3 uPole; 
+ in vec3 vW; uniform vec3 uTint; uniform vec4 uHot; vec3 star(vec3 c) { return mix(c * uTint, dot(c, vec3(.3, .5, .2)) * uHot.rgb, uHot.a); } // the Sun's fire in the colours of another star
+out vec4 frag; uniform float uTime, uClose, uNearness; uniform vec3 uPole; 
 #include "noise.glsl"
  
       vec3 glow(vec3 d, float r, float lat, float t){
@@ -24,4 +25,4 @@ LOG_DEPTH_FRAG
           if (r < .9996 || r > 7.) discard;
           // low over the surface the glow hugs the horizon and the sky above turns black
           float high = length(me) - 1., low = 1. - smoothstep(.05, 1.4, high), lift = dot(d, uC) < 0. ? 1. + 2. * dot(d, normalize(me)) : (r - 1.) / max(high, 1e-4);
-          vec3 e = q / r; frag = vec4(glow(e, max(r, 1.), dot(e, uPole), uTime * .00006) * uClose * mix(vec3(1.), vec3(.7, .36, .2), uNearness) * mix(1., .62 * exp(-2.6 * lift) + .02, low), 1.); }
+          vec3 e = q / r; frag = vec4(star(glow(e, max(r, 1.), dot(e, uPole), uTime * .00006) * uClose * mix(vec3(1.), vec3(.7, .36, .2), uNearness) * mix(1., .62 * exp(-2.6 * lift) + .02, low)), 1.); }

@@ -26,13 +26,20 @@ struct HeightInfo { const char* id; int w, h; double q, min, max, rect[4], size;
 struct Site { std::string id, name; int body; double lat, lon; std::string note; bool base; };
 
 constexpr int N_BODIES = 29;
-extern const Body BODIES[N_BODIES];
+extern Body BODIES[N_BODIES]; // body 0 stands for the star where the ship is: the Sun, until you fly to another one
 extern const HeightInfo HEIGHTS[]; extern const int N_HEIGHTS;
 extern const std::vector<Site> SITES;
 extern const int EARTH, MOON, SATURN, JUPITER;
 int bodyIndex(const std::string& id);
 const HeightInfo* heightInfo(const std::string& id);
 const Site& siteById(const std::string& id);
+
+// The real stars around the Sun, out to 30 light-years. The first one is the Sun itself.
+struct Star { const char* name; double x, y, z, T, L, R, M, V; const char *kind, *note; V3 at() const { return {x, y, z}; } }; // light-years, K, light, radius and mass in Suns, brightness from 32.6 light-years
+extern const std::vector<Star> STARS;
+constexpr double SUN_RADIUS = 695700e3, LIGHT_YEAR = 9.4607304725808e15, REACH = 31; // the ship turns back this many light-years from the Sun
+void becomeStar(int k);             // gives body 0 the size, pull and name of a star
+V3 starTint(double kelvin);         // colour of a glowing body of that temperature, with an even brightness
 
 // World axes: X points to the March equinox, Y to ecliptic north. A body's own axes: Y is its north pole,
 // X leaves through longitude 0, longitude 90 E is -Z.
@@ -44,9 +51,10 @@ V3 positionAt(int i, double t);
 Q orientation(int i, double t);
 
 struct Sky { // where every world is at one moment
-  double t = NAN;
+  double t = NAN; int home = 0; // the star in the middle: everything is measured from it
   V3 pos[N_BODIES], vel[N_BODIES], omega[N_BODIES]; Q rot[N_BODIES];
-  void turn(int i, double t);
+  void turn(int i, double t); V3 star(int k) const { return (STARS[k].at() - STARS[home].at()) * LIGHT_YEAR; } // from the star in the middle, metres
+  void move(int k) { home = k; t = NAN; becomeStar(k); }
   void update(double t);
 };
 

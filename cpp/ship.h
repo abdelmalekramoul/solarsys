@@ -4,10 +4,10 @@
 #include <optional>
 #include "astro.h"
 
-enum class Mode { Hover, Main, Cruise, Fast, Super }; // in the order of the buttons
+enum class Mode { Hover, Main, Cruise, Fast, Super, Star }; constexpr int MODES = 6; // in the order of the buttons
 enum class Hold { Steady, Level, Prograde, Retrograde, Target, Out, In, Free };
 inline bool isLight(Mode m) { return m >= Mode::Cruise; }
-extern const std::vector<double> LEVELS[5]; // speed limits for each level (acceleration for the main engines)
+extern const std::vector<double> LEVELS[MODES]; // speed limits for each level (acceleration for the main engines)
 constexpr double BOOST = 1.5, SHIP_REST = 3.03; // height of the ship's centre when it stands on its wheels
 
 // What the pilot (or the autopilot) asks for this moment, -1 to 1. Nose up, turn right, roll right, up, right are positive.
@@ -25,7 +25,7 @@ struct Around { // what surrounds the ship
   double vSurf = 0, climb = 0, density = 0, pressure = 0, kelvin = 0, mach = 0, sound = 340, g = 0, attack = 0; bool stalled = false;
 };
 
-struct Event { enum Type { Touchdown, Scrape, Crash, ModeChange, Heat, Liftoff, Enter, Adrift, Empty, Hot, Refuelled } type; double value; };
+struct Event { enum Type { Touchdown, Scrape, Crash, ModeChange, Heat, Liftoff, Enter, Adrift, Empty, Hot, Refuelled, NewStar, Edge } type; double value; };
 
 // The machinery. Everything is worked out all the time; it only limits the ship when `real` is on.
 struct Systems {
@@ -48,16 +48,17 @@ public:
   V3 pos, vel;            // from the centre of `ref`, in axes that do not turn
   Q quat; V3 omega;       // omega: spin in the ship's own axes, rad/s
   double t = 0;
-  Mode mode = Mode::Main; int level[5] = {3, 4, 8, 3, 3};
+  Mode mode = Mode::Main; int level[MODES] = {3, 4, 8, 3, 3, 5};
   Hold hold = Hold::Steady; double throttle = 0;
   bool gearDown = true; double gear = 1; bool landed = false;
   double hull = 100, skin = 280, heat = 0, gForce = 1, dynamic = 0; // skin in K, heat in W/m2
-  std::string crashed; double cruiseSpeed = 0; int limitedBy = -1;
+  std::string crashed; double cruiseSpeed = 0; int limitedBy = -1; // the world that slows the light drive down, or EDGE
+  static constexpr int EDGE = -2; bool atEdge = false;
   struct { double main = 0, lift = 0; V3 rcs; bool boost = false; double contact = 0; } fx;
   Around around; bool groundKnown = false;
   std::optional<V3> targetDir; struct Mate { V3 pos, vel; }; std::optional<Mate> mate; std::optional<Keep> keep;
   Q carried; V3 ride; bool invincible = true; std::vector<Event> events; Sky sky; Systems sys;
-  static constexpr double REACT = 2.6; // seconds the light drive keeps between the ship and any world ahead
+  double react() const { return mode == Mode::Star ? 1.4 : 2.6; } // seconds the light drive keeps between the ship and any world ahead
 
   explicit Ship(GroundFn g) : ground(std::move(g)) {}
   const Body& body() const { return BODIES[ref]; }
@@ -74,7 +75,8 @@ public:
   std::string canCruise() const; double cruiseFloor(int i) const;
   std::string setMode(Mode m); // why the change was refused, or nothing
   void step(double real, double warp, Commands cmd);
-  void setTime(double t);
+  void setTime(double t); void goHome(int star) { if (star != sky.home) sky.move(star); } // changes the star in the middle without moving anything else
+  double sunAway() const { return (pos + sky.pos[ref]).len() / std::sqrt(STARS[sky.home].L); } // distance at which the Sun would look as bright as this star does
   void startKeep(bool fixed, std::optional<V3> axis = {});
   bool quiet(const Commands& c) const;
   void aim(const V3& dir, V3& out, const V3* up = nullptr) const;
@@ -85,7 +87,7 @@ public:
 
 private:
   GroundFn ground; Ground g; V3 parkPos; Q parkQuat; double still = 0;
-  void leaveCruise(); void circle(double dt); void changeRef(); void turn(double dt, const Commands& c); void level3(V3& out) const;
+  void leaveCruise(); void circle(double dt); void changeRef(); void changeStar(); void turn(double dt, const Commands& c); void level3(V3& out) const;
   void push(double dt, const Commands& c, bool full, double t); void touch(double dt, V3& felt, const V3& rel, const Commands& c);
   void parked(double dt, const Commands& c); void coast(double dt); void cruise(double real, double warp, const Commands& c);
   void warm(double dt); void machinery(double dt, const Commands& c); void damage(double n, bool scrape);
