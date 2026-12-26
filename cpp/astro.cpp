@@ -282,7 +282,7 @@ std::string sayDistance(double m) {
   if (a < .1 * AU) return number(m / 1e9, 2) + " million km";
   if (a < 1000 * AU) return number(m / AU, 2) + " AU";
   if (a < .1 * LIGHT_YEAR) return number(m / AU) + " AU";
-  return number(m / LIGHT_YEAR, 2) + " light-years";
+  return number(m / LIGHT_YEAR, m < 100 * LIGHT_YEAR ? 2 : 0) + " light-years";
 }
 std::string saySpeed(double v) {
   double a = std::abs(v);

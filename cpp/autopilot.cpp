@@ -8,7 +8,7 @@ V3 Autopilot::gate(const Ship& s, const Target& t) { // where to join an orbit, 
   return p.unit() * t.radius;
 }
 double Autopilot::locate(const Ship& s, const Target& t, V3& out) {
-  out = s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos; if (!t.body && t.star != s.sky.home) out += s.sky.star(t.star);
+  out = s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos; if (t.type == Target::Sky) { out += (t.sight->at - STARS[s.sky.home].at()) * LIGHT_YEAR; return out.len(); } if (!t.body && t.star != s.sky.home) out += s.sky.star(t.star);
   if (t.type == Target::Circle) out += gate(s, t);
   else if (t.type == Target::Station && s.mate) out = s.mate->pos - s.pos;
   else if (t.type == Target::Place) out += siteDir(s, t) * (BODIES[t.body].radius + (t.body == s.ref ? s.around.alt - s.around.agl : 0));
@@ -16,6 +16,7 @@ double Autopilot::locate(const Ship& s, const Target& t, V3& out) {
 }
 
 std::string Autopilot::goTo(const Target& t) {
+  if (t.type == Target::Sky) return t.sight->star >= 0 ? goTo(starTarget(t.sight->star)) : t.name + " is too far away. The ship can go 31 light-years from the Sun.";
   if (!s.crashed.empty()) return "";
   V3 to; goal = t; here = false; drive = locate(s, t, to) > .02 * LIGHT_YEAR ? Mode::Star : s.light() ? s.mode : Mode::Super; const Body& b = BODIES[t.body];
   if (t.type == Target::Circle && !b.open() && t.radius < b.radius + s.cruiseFloor(t.body)) return "That orbit is too low.";
@@ -135,6 +136,7 @@ void Autopilot::landing(Commands& cmd) {
 
 Target bodyTarget(int b) { if (!b) return starTarget(0); Target t; t.type = Target::World; t.body = b; t.name = BODIES[b].name; return t; }
 Target starTarget(int k) { Target t; t.type = Target::World; t.star = k; t.name = STARS[k].name; return t; }
+Target skyTarget(const SightP& s) { Target t; t.type = Target::Sky; t.sight = s; t.name = s->name; return t; }
 Target siteTarget(const Site& p) { Target t; t.type = Target::Place; t.body = p.body; t.name = p.name; t.site = p; return t; }
 Target stationTarget() { Target t; t.type = Target::Station; t.body = EARTH; t.name = "Meridian Station"; return t; }
 Target fixedOrbit(int b, double lat, double lon) {

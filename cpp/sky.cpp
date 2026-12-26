@@ -10,14 +10,14 @@ static V3 starColor(double bv) { // like a glowing body of that temperature
   auto f = [](double v) { return std::pow(clamp(v, 0, 255) / 255, 2.2); }; return {f(r), f(g), f(b)};
 }
 static double brightness(double mag) { return 1.35 * std::pow(10, -.4 * mag * .86); } // slightly compressed, as the eye does
-static constexpr double GALAXY = .075;
+static constexpr double GALAXY = .075, SCOPE = 1; // light of the points in the wide view, and in the telescope
 Stars::Stars(double share) : share(share), d((N_BODIES + STARS.size()) * 7) {
-  auto raw = platform::asset("sky/stars.bin"); int n = (int)raw.size() / 10; std::vector<float> v; v.reserve(n * 7); // the stars of our night sky, with their measured distances
+  auto raw = platform::asset("sky/stars.bin"); int n = (int)raw.size() / 10; std::vector<float> v; v.reserve(n * 7); auto book = std::make_shared<Bunch>("real", n); // the stars of our night sky, with their measured distances
   for (int i = 0; i < n; i++) {
     const uint8_t* r = (const uint8_t*)&raw[i * 10]; int16_t q[3]; uint16_t far; std::memcpy(q, r, 6); std::memcpy(&far, r + 6, 2); V3 p = V3{(double)q[0], (double)q[1], (double)q[2]}.unit() * (16 * std::exp2(far / 6000.));
-    double mag = r[8] / 20. - 2; V3 c = starColor(r[9] / 80. - .5); c *= 1 / (.3 * c.x + .5 * c.y + .2 * c.z); for (double x : {p.x, p.y, p.z, c.x, c.y, c.z, brightness(mag) * std::pow(p.len(), 1.72)}) v.push_back(x);
+    double mag = r[8] / 20. - 2, bv = r[9] / 80. - .5; V3 c = starColor(bv); book->at[i] = p; book->mag[i] = mag; book->T[i] = 4600 * (1 / (.92 * bv + 1.7) + 1 / (.92 * bv + .62)); c *= 1 / (.3 * c.x + .5 * c.y + .2 * c.z); for (double x : {p.x, p.y, p.z, c.x, c.y, c.z, brightness(mag) * std::pow(p.len(), 1.72)}) v.push_back(x);
   }
-  field = points(v); dots = points(d, true);
+  field = points(v); dots = points(d, true); close = std::make_shared<Mesh>(nullptr, 0, 24, std::vector<Attr>{{"position", 3, GL_FLOAT, false, 0}, {"tint", 3, GL_FLOAT, false, 12}}, nullptr, 0, 0, GL_POINTS, true);
   auto g = platform::asset("sky/galaxy.bin"); uint32_t h[2] = {}; if (g.size() > 8 + sizeof start) std::memcpy(h, g.data(), 8);
   if (h[0] == 0x4c584147 && h[1] == SIDE) {
     std::memcpy(start, &g[8], sizeof start); galaxy = std::make_shared<Mesh>(&g[8 + sizeof start], g.size() - 8 - sizeof start, 8, std::vector<Attr>{{"aDir", 2, GL_SHORT, true, 0}, {"aData", 4, GL_UNSIGNED_BYTE, true, 4}}, nullptr, start[PARTS], 0, GL_POINTS);
@@ -31,21 +31,38 @@ Stars::Stars(double share) : share(share), d((N_BODIES + STARS.size()) * 7) {
     else if (l[0] == 'C') { double ra, de; s >> ra >> de; std::getline(s >> std::ws, name); constellations.push_back({name, at(ra, de)}); }
     else { std::vector<double> p; double x; while (s >> x) p.push_back(x); for (size_t i = 0; i + 3 < p.size(); i += 2) for (V3 q : {at(p[i], p[i + 1]), at(p[i + 2], p[i + 3])}) for (double c : {q.x, q.y, q.z, .0075, .0137, .0242, 1.}) seg.push_back(c); }
   }
+  if (galaxy) { std::vector<std::pair<std::string, V3>> known; for (auto& q : names) known.push_back({q.name, q.at}); deep.start(std::move(g), 8 + sizeof start, book, known); }
   figures = points(seg); figures->mode = GL_LINES; for (auto& s : STARS) if (&s != &STARS[0] && s.V + 5 * std::log10(s.at().len() / 32.6156) < 4.6) { std::string n = s.name; if (n.size() > 2 && n.substr(n.size() - 2) == " A") n.resize(n.size() - 2); if (n.size() < 2 || n.substr(n.size() - 2) != " B") names.push_back({n, s.at()}); }
 }
 void Stars::dot(int i, const V3& r, const V3& c, double flux) { float* p = &d[i * 7]; p[0] = r.x; p[1] = r.y; p[2] = r.z; p[3] = c.x; p[4] = c.y; p[5] = c.z; p[6] = flux; }
-void Stars::draw(const Params& view, const Sky& sky, const V3& eye, const Q& cam, const Eye& e, const V3& beta, bool onlyWorlds) {
+void Stars::draw(const Params& view, const Sky& sky, const V3& eye, const Q& cam, const Eye& e, const V3& beta, const Scope* scope) {
+  double part1 = scope ? 1 - scope->show : 1; // what is left of the wide view
   for (size_t k = 0; k < STARS.size(); k++) { // the stars you can fly to
-    const Star& s = STARS[k]; V3 r = sky.star((int)k) - eye; double l = r.len(), px = BODIES[0].radius / l * e.h / (2 * e.tanY); dot(N_BODIES + (int)k, r / l, starTint(s.T), std::min(brightness(s.V + 5 * std::log10(std::max(l / LIGHT_YEAR, 1e-9) / 32.6156)), 400.) * ((int)k == sky.home ? 1 - clamp((px - .4) / .5, 0, 1) : 1));
+    const Star& s = STARS[k]; V3 r = sky.star((int)k) - eye; double l = r.len(), px = BODIES[0].radius / l * e.h / (2 * e.tanY); dot(N_BODIES + (int)k, r / l, starTint(s.T), std::min(brightness(s.V + 5 * std::log10(std::max(l / LIGHT_YEAR, 1e-9) / 32.6156)), 400.) * ((int)k == sky.home ? 1 - clamp((px - .4) / .5, 0, 1) : part1));
   }
-  glBindBuffer(GL_ARRAY_BUFFER, dots->vbo); glBufferSubData(GL_ARRAY_BUFFER, 0, d.size() * 4, d.data()); Params u; u.set("uBeta", beta); u.set("uPixel", e.h / 1000.); V3 here = STARS[sky.home].at() + eye / LIGHT_YEAR; u.set("uShip", here); state(false, false, Add, 0);
-  if (!onlyWorlds && galaxy) {
-    double fast = beta.len(), part = share * (fast > .05 && share < .8 ? .6 : 1), reach = std::atan(std::hypot(e.tanX, e.tanY)) + here.len() / 64 + .03; V3 f = cam * V3{0, 0, -1}; u.set("uGain", GALAXY / part); program("stars", "#define GALAXY\n").use({&u, &view});
+  glBindBuffer(GL_ARRAY_BUFFER, dots->vbo); glBufferSubData(GL_ARRAY_BUFFER, 0, d.size() * 4, d.data()); Params u; u.set("uBeta", beta); u.set("uPixel", e.h / 1000.); V3 here = STARS[sky.home].at() + eye / LIGHT_YEAR; u.set("uShip", here); u.set("uClear", scope ? scope->clear : 0); state(false, false, Add, 0);
+  if (part1 > 0 && galaxy) {
+    double fast = beta.len(), part = share * (fast > .05 && share < .8 ? .6 : 1), reach = std::atan(std::hypot(e.tanX, e.tanY)) + here.len() / 64 + .03; V3 f = cam * V3{0, 0, -1}; u.set("uGain", GALAXY / part * part1); program("stars", "#define GALAXY\n").use({&u, &view});
     glBindVertexArray(galaxy->vao); int from = 0, n = 0; auto flush = [&] { if (n) { glDrawArrays(GL_POINTS, from, n); draws++; } n = 0; };
     for (int k = 0; k < PARTS; k++) if (fast > .05 || angleBetween(f, middle[k]) < reach + wide[k]) { int count = (int)((start[k + 1] - start[k]) * part); if (n && from + n == start[k]) n += count; else { flush(); from = start[k]; n = count; } } flush();
   }
-  u.set("uGain", 1.); if (!onlyWorlds) { program("stars", "#define PLACE\n").use({&u, &view}); field->draw(); }
-  program("stars").use({&u, &view}); dots->draw(); if (lines && !onlyWorlds) { program("lines").use({&u, &view}); figures->draw(); }
+  if (part1 > 0) { u.set("uGain", part1); program("stars", "#define PLACE\n").use({&u, &view}); field->draw(); }
+  u.set("uGain", 1.); program("stars").use({&u, &view}); dots->draw(); if (lines && part1 > .5) { program("lines").use({&u, &view}); figures->draw(); }
+  spots.clear(); which.clear(); if (part1 < 1) { project(*scope, sky.home); if ((close->count = (int)which.size())) { glBindBuffer(GL_ARRAY_BUFFER, close->vbo); glBufferData(GL_ARRAY_BUFFER, spots.size() * 4, spots.data(), GL_STREAM_DRAW); state(false, false, Add, 0); program("field").use({&u}); close->draw(); } }
+}
+void Stars::project(const Scope& S, int home) { // puts every star that the telescope can see on the picture
+  const Lens& L = S.lens; double half = std::atan(L.tanY), level = levelFor(2 * half), gain = lightAt(level) * SCOPE * S.show, edge = std::min(1.02, .95 * L.tanY / L.tanX); bool ir = S.clear > .5; deep.collect(L.look, half, L.ship, ir, .006);
+  V3 R = L.right / L.tanX, U = L.up / L.tanY, F = L.look; size_t b = 0; for (auto& [from, show] : deep.bunches) {
+    const float* light = ir ? from->heat.data() : from->lum.data(); bool near = from == deep.near; float K = gain * show;
+    for (int i = 0; i < from->n; i++) {
+      V3 p = from->at[i] - L.ship; double z = ::dot(p, F); if (z <= 0) continue; double X = ::dot(p, R) / z, Y = ::dot(p, U) / z; if (X < -edge || X > edge || Y < -.95 || Y > .95) continue;
+      float f = light[i] * K; if (near) { if (i == home) continue; f *= std::pow(p.len2() / 1063.78, -.62); } if (f < .012f) continue; f = std::min(f, 90.f); const float* c = &from->rgb[i * 3]; spots.insert(spots.end(), {(float)X, (float)Y, f, c[0], c[1], c[2]}); which.push_back({(uint16_t)b, i});
+    } b++;
+  }
+}
+DeepSky::Seen Stars::pick(double x, double y, double aspect, double reach) const {
+  int best = -1; double least = 1; for (size_t i = 0; i < which.size(); i++) { const float* s = &spots[i * 6]; double off = std::hypot((s[0] - x) * aspect, s[1] - y) / reach, k = off - .07 * std::log2(1 + s[2] * 8); if (off < 1 && k < least) { least = k; best = (int)i; } } // bright stars are easier to hit
+  return best < 0 ? DeepSky::Seen{} : DeepSky::Seen{deep.bunches[which[best].first].from, which[best].second};
 }
 
 // ---- the Sun ---------------------------------------------------------------------------------------------------
@@ -63,9 +80,9 @@ Sun::Sun(double amount) {
   for (int e = 0; e < blasts; e++) { for (int i = 0; i < 26; i++) add(v, arcs + e + 1, i + 1, 1); add(f, arcs + e + 1, 0, 0); }
   far = ribbons(); far->perInstance(v.data(), v.size() * 4, 28, EVENT, (int)v.size() / 7); near = ribbons(); flash = square(); flash->perInstance(f.data(), f.size() * 4, 28, EVENT, blasts); slots = (int)std::lround(210 * std::min(1., amount));
 }
-void Sun::update(const V3& rel, const Q& rot, double time, double storm, const Eye& e, bool filter, const V3& tint, double kelvin) {
+void Sun::update(const V3& rel, double R, const Q& rot, double time, double storm, const Eye& e, bool filter, const V3& tint, double kelvin) {
   V3 hot = starTint(kelvin); u.set("uTint", tint); u.set("uHot", 1.5 * std::pow(hot.x, 1.7), 1.5 * std::pow(hot.y, 1.7), 1.5 * std::pow(hot.z, 1.7), .92 * smooth(5900, 8200, kelvin));
-  double R = BODIES[0].radius, l = rel.len(), k = R / l; auto c1 = [](double x) { return clamp(x, 0, 1); }; close = filter ? 1 : c1((k - .075) / .05);
+  double l = rel.len(), k = R / l; auto c1 = [](double x) { return clamp(x, 0, 1); }; close = filter ? 1 : c1((k - .075) / .05);
   u.set("uTime", std::fmod(time, 1e6)); u.set("uStorm", std::fmod(storm, 2e4)); u.set("uNearness", filter ? 1 : c1((k - .02) / .12)); u.set("uClose", close); u.set("uFine", c1(1.3 - (l / R - 1) / .12));
   u.set("uRight", e.quat * V3{1, 0, 0}); u.set("uUp", e.quat * V3{0, 1, 0}); u.set("uC", rel); u.set("uR", R); u.set("uToBody", mat3(rot.inv())); u.set("uPole", rot * V3{0, 1, 0}); u.set("uThin", 2 * e.tanY / e.h * .75);
   mDisc = M4::compose(rel, {}, R * 1.002); mCorona = M4::compose(rel, {}, R); mHalo = M4::compose(rel, {}, R * 7.2); on = filter || k > .03; double high = l / R - 1; low = on && high < .5;
@@ -101,9 +118,9 @@ void Giants::rings(const V3& rel, const Q& rot, const V3& sun, double energy, co
 
 // ---- inside --------------------------------------------------------------------------------------------------------
 
-Deep::Deep() { ball = sphere(32, 16); }
+Inside::Inside() { ball = sphere(32, 16); }
 struct Tone { double at; V3 cold, warm, hot; V4 look; };
-void Deep::update(int i, const V3& from, double x, const Q& rot, const V3& day, double now, double storm, double dt) {
+void Inside::update(int i, const V3& from, double x, const Q& rot, const V3& day, double now, double storm, double dt) {
   const Body& b = BODIES[i]; double speed = std::min(1e12, (from - last).len() / std::max(dt, 1e-3)), size = 140; last = from; float sh[28];
   for (int s = 0; s < 7; s++) { // a shell that rushes past faster than the eye can follow fades out
     double slow = 1 - smooth(.8, 3.5, speed * .05 / size); auto wrap = [&](double v) { double c = v / size; return c - 512 * std::floor(c / 512) - 256; }; V3 v = rot * V3{wrap(from.x), wrap(from.y), wrap(from.z)};
@@ -126,4 +143,4 @@ void Deep::update(int i, const V3& from, double x, const Q& rot, const V3& day, 
   }
   u.set("uSky", sky.x, sky.y, sky.z, sky.w); u.set("uFlash", flash.x, flash.y, flash.z, flash.w); light = mix(warm, hot, .25) + V3{sky.x, sky.y, sky.z} * (sky.w * .5);
 }
-void Deep::draw(const Params& view) { state(false, false, Solid, 0); program("deep", "#define SHELLS 7\n").use({&u, &view}); ball->draw(); }
+void Inside::draw(const Params& view) { state(false, false, Solid, 0); program("deep", "#define SHELLS 7\n").use({&u, &view}); ball->draw(); }

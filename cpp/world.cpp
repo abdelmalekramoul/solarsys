@@ -54,8 +54,8 @@ void World::open(int i, const Sky&) {
 }
 std::string World::defines(int i, bool tile) const { return std::string(tile ? "#define TILE\n" : "") + (i == EARTH ? "#define EARTH\n" : "") + (!BODIES[i].patches.empty() ? "#define PATCH\n" : "") + "#define SOFT " + std::to_string(q.soft) + "\n"; }
 
-void World::resize(int w, int h) {
-  W = w; H = h; double k = clamp(q.scale * sharp * autoScale, .25, 2); int a = std::max(64, (int)std::lround(w * k)), b = std::max(64, (int)std::lround(h * k)); if (a == scaledW && b == scaledH && made == q.samples) return;
+void World::resize(int w, int h, bool careful) { // careful: more pixels, for the telescope
+  W = w; H = h; double k = clamp((careful ? (q.scale + 1) / 2 : q.scale) * sharp * autoScale, .25, 2); int a = std::max(64, (int)std::lround(w * k)), b = std::max(64, (int)std::lround(h * k)); if (a == scaledW && b == scaledH && made == q.samples) return;
   scaledW = a; scaledH = b; made = q.samples; scene.reset(); lit.reset(); airOut.reset(); ldr.reset(); downs.clear(); ups.clear();
   GLenum c = q.fine ? GL_RGBA16F : GL_R11F_G11F_B10F, small = GL_R11F_G11F_B10F; scene = target(a, b, c, q.samples, true); if (scene->msaa == 0 && q.samples > 1 && !caps.msaaTex) scene = target(a, b, c, q.samples, true);
   lit = target(a, b, c); airOut = target((a + q.airDiv - 1) / q.airDiv, (b + q.airDiv - 1) / q.airDiv, c, 0, false, c, Nearest); ldr = target(a, b, GL_RGBA8);
@@ -158,13 +158,13 @@ void World::shadows(bool on, const V3& sun, const V3& anchor, const Q& rot, cons
 // ---- the picture --------------------------------------------------------------------------------------------------------------
 
 void World::render(const Sky& sky, double dt, double now, bool snap, const V3& shipRel, const std::function<void()>& overlay, const std::function<void(const Eye&)>& extra) {
-  draws = tris = 0; int near[2] = {-1, -1}; { // which worlds are near enough for real ground
+  draws = tris = 0; const bool only = gaze && gaze->only; const Gaze::Ball* ball = gaze && gaze->ball ? &*gaze->ball : nullptr; int near[2] = {-1, -1}; { // which worlds are near enough for real ground
     std::vector<std::pair<double, int>> l; for (int i = 1; i < N_BODIES; i++) { double k = visuals[i].dist / BODIES[i].radius; if (BODIES[i].kind == Kind::Rock && (k < 30 || (gaze && gaze->body == i && k < 400 && visuals[i].px > 250))) l.push_back({k, i}); } std::sort(l.begin(), l.end()); for (size_t i = 0; i < l.size() && i < 2; i++) near[i] = l[i].second;
   }
   auto isNear = [&](int i) { return i == near[0] || i == near[1]; };
   for (int i = 1; i < N_BODIES; i++) if (visuals[i].surface && !isNear(i) && !(home && home->body == i) && visuals[i].dist / BODIES[i].radius > 45) visuals[i].surface.reset();
   if (home && BODIES[home->body].kind == Kind::Rock && home->rel.len() < BODIES[home->body].radius * 3) { open(home->body, sky); auto& s = *visuals[home->body].surface; s.detail = q.detail; s.gaze.reset(); s.update(home->rel, sky.rot[home->body], now); } // keep the ground solid under the ship while looking elsewhere
-  int inI = insideOf; airBody = -1; double airK = .006; if (inI < 0) for (int i = 1; i < N_BODIES; i++) if (BODIES[i].air && BODIES[i].radius / visuals[i].dist > airK) { airK = BODIES[i].radius / visuals[i].dist; airBody = i; }
+  int inI = insideOf; airBody = -1; double airK = .006; if (inI < 0 && !only) for (int i = 1; i < N_BODIES; i++) if (BODIES[i].air && BODIES[i].radius / visuals[i].dist > airK) { airK = BODIES[i].radius / visuals[i].dist; airBody = i; }
   if (!blind) useAir(airBody);
   double seen = inI < 0 ? sunSeen(shipRel) : 0, sunSize = clamp(BODIES[0].radius / visuals[0].dist, .0001, .2); sunHere = sunTint * seen; air.set("uSunSize", sunSize); post.set("uFog", 0, 0, 0, 0);
   if (airBody >= 0) {
@@ -177,7 +177,7 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
 
   struct Ground { int i; Surface* s; bool globe, deck; }; std::vector<Ground> grounds; std::vector<int> gas;
   for (int i = 1; i < N_BODIES; i++) {
-    auto& x = visuals[i]; auto& b = BODIES[i]; if (x.px > 2) prepare(i);
+    auto& x = visuals[i]; auto& b = BODIES[i]; if (only) { stars.dot(i, {0, 0, 1}, {}, 0); continue; } if (x.px > 2) prepare(i);
     double r1 = sky.pos[i].len() / AU, phase = std::pow(clamp((1 - dot(x.rel.unit(), x.sun)) / 2, .0005, 1), 1.4), mag = -26.74 + 5 * std::log10(r1) - 2.5 * std::log10(std::max(1e-30, b.albedo * sq(b.radius / x.dist) * phase)); V3 c = rgb(b.color); // far away: a point of light with the brightness an astronomer would measure
     stars.dot(i, x.rel.unit(), c * (1 / (.3 * c.x + .5 * c.y + .2 * c.z)), 1.35 * std::pow(10, -.4 * mag * .86) * (1 - clamp((x.px - .6) / .9, 0, 1))); if (x.px <= .6) continue;
     if (b.kind == Kind::Gas) { gas.push_back(i); continue; }
@@ -189,15 +189,19 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
   }
   if (blind) return;
   if (inI >= 0) { auto& x = visuals[inI]; V3 lit = dayAt(inI, -x.rel), c = rgb(BODIES[inI].color); deep.update(inI, sky.rot[inI].inv() * -x.rel, depthIn, sky.rot[inI], {lit.x / std::max(c.x, .01), lit.y / std::max(c.y, .01), lit.z / std::max(c.z, .01)}, now, storm, dt); }
-  bool filter = gaze && gaze->body == 0 && gaze->filter; sun.update(visuals[0].rel, sky.rot[0], time, storm, eye, filter, sunTint, STARS[sky.home].T);
+  bool filter = gaze && gaze->body == 0 && gaze->filter; if (!ball) sun.update(visuals[0].rel, BODIES[0].radius, sky.rot[0], time, storm, eye, filter, sunTint, STARS[sky.home].T);
+  else { V3 a = starTint(ball->T), b = starTint(STARS[0].T); for (int k = 0; k < 3; k++) a[k] = std::pow(a[k] / b[k], 1.7) * ball->share; sun.update(ball->rel, Gaze::BALL, Q::axis({.6, .8, 0}, ball->turn), time, storm, eye, true, a, ball->T); } // a little more colour than the eye would see
 
   Surface* low = near[0] > 0 ? visuals[near[0]].surface.get() : nullptr; std::vector<Caster> cast[3]; lightThings(shipRel);
-  if (low && low->ready() && visuals[near[0]].dist - BODIES[near[0]].radius < 72000 && inI < 0) { auto& x = visuals[near[0]]; static const double RANGE[3] = {120, 1500, 14000}; for (int i = 0; i < 3; i++) low->casters(cast[i], sky.rot[near[0]], RANGE[i], i == 0 ? 0 : i == 1 ? 90 : 600); shadows(dot(x.rel.unit(), x.sun) < .12, x.sun, low->eye, sky.rot[near[0]], shipRel, false, cast); } else shadows(seen > 0 || inI >= 0, inI >= 0 ? -(shipRel - visuals[inI].rel).unit() : sunDir, {}, {}, shipRel, true, cast);
+  if (only) shadows(false, sunDir, {}, {}, shipRel, true, cast); else if (low && low->ready() && visuals[near[0]].dist - BODIES[near[0]].radius < 72000 && inI < 0) { auto& x = visuals[near[0]]; static const double RANGE[3] = {120, 1500, 14000}; for (int i = 0; i < 3; i++) low->casters(cast[i], sky.rot[near[0]], RANGE[i], i == 0 ? 0 : i == 1 ? 90 : 600); shadows(dot(x.rel.unit(), x.sun) < .12, x.sun, low->eye, sky.rot[near[0]], shipRel, false, cast); } else shadows(seen > 0 || inI >= 0, inI >= 0 ? -(shipRel - visuals[inI].rel).unit() : sunDir, {}, {}, shipRel, true, cast);
 
+  nebulae.warm(); if (inI < 0) { // the telescope makes its clouds beforehand
+    Lens l; if (gaze) l = gaze->sky.lens; else l = {eye.quat * V3{1, 0, 0}, eye.quat * V3{0, 1, 0}, eye.quat * V3{0, 0, -1}, eye.tanX, eye.tanY, STARS[sky.home].at() - visuals[0].rel / LIGHT_YEAR}; nebulae.prepare(l, scaledW, scaledH, gaze ? q.steps * 3 : q.steps, gaze.has_value(), beta, now);
+  }
   begin(scene.get()); glDepthMask(GL_TRUE); glClearColor(0, 0, 0, 1); glClearDepthf(caps.reversed ? 0 : 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-  if (inI >= 0) deep.draw(view); else stars.draw(view, sky, -visuals[0].rel, eye.quat, eye, beta, gaze && !gaze->stars);
+  if (inI >= 0) deep.draw(view); else { stars.draw(view, sky, -visuals[0].rel, eye.quat, eye, beta, gaze ? &gaze->sky : nullptr); nebulae.draw(); }
   // the ship and buildings first: what they cover costs nothing afterwards
-  std::string soft = "#define SOFT " + std::to_string(q.soft) + "\n"; for (auto& t : things) if (t.visible && eye.sees({t.m.m[12], t.m.m[13], t.m.m[14]}, t.r)) { state(true, true, Solid, t.both ? 0 : 1); Params o; o.set("modelMatrix", t.m); program("solid", soft + t.defines + (t.mesh->instances ? "#define INSTANCED\n" : "")).use({&o, t.look, &solid, &air, &shadow, &view}); t.mesh->draw(); }
+  std::string soft = "#define SOFT " + std::to_string(q.soft) + "\n"; if (!only) for (auto& t : things) if (t.visible && eye.sees({t.m.m[12], t.m.m[13], t.m.m[14]}, t.r)) { state(true, true, Solid, t.both ? 0 : 1); Params o; o.set("modelMatrix", t.m); program("solid", soft + t.defines + (t.mesh->instances ? "#define INSTANCED\n" : "")).use({&o, t.look, &solid, &air, &shadow, &view}); t.mesh->draw(); }
   if (inI < 0) {
     std::sort(grounds.begin(), grounds.end(), [&](auto& a, auto& b) { return visuals[a.i].dist < visuals[b.i].dist; });
     for (auto& g : grounds) {
@@ -206,14 +210,14 @@ void World::render(const Sky& sky, double dt, double now, bool snap, const V3& s
       if (g.s) { auto& p = program("ground", defines(g.i, true)); p.use({&s, &air, &shadow, &view, &solid}); g.s->draw(p, sky.rot[g.i], eye); } else { s.set("modelMatrix", M4::compose(x.rel, sky.rot[g.i], b.radius)); program("ground", defines(g.i, false)).use({&s, &air, &shadow, &view, &solid}); globe->draw(); }
     }
     for (int i : gas) { float f[16]; blockers(i, f); giants.draw(i, visuals[i].rel, sky.rot[i], time, visuals[i].sun, visuals[i].energy, BODIES[0].radius / sky.pos[i].len(), f, visuals[i].map, view); }
-    if (visuals[0].px > .4) { sun.disc(view, view); if (extra) extra(eye); sun.glow(view, view); } else if (extra) extra(eye);
+    if (ball) { sun.disc(view, view); sun.glow(view, view); } else if (!only && visuals[0].px > .4) { sun.disc(view, view); if (extra) extra(eye); sun.glow(view, view); } else if (extra) extra(eye);
     for (int i : gas) if (i == SATURN) giants.rings(visuals[i].rel, sky.rot[i], visuals[i].sun, visuals[i].energy, view);
   }
   resolve(*scene);
 
-  V3 v = eye.quat.inv() * sunDir; double top = filter ? .7 : inI < 0 ? 5 / (1 + 10 * BODIES[0].radius / visuals[0].dist) : 5; post.set("uLim", .4, top); // beside the Sun the eye cannot open wide: the sky stays black
+  V3 v = eye.quat.inv() * sunDir; double top = filter ? .7 : only ? 5 - 4.3 * (ball ? ball->dark : 0) : inI < 0 ? 5 / (1 + 10 * BODIES[0].radius / visuals[0].dist) : 5; post.set("uLim", .4, top); // beside the Sun the eye cannot open wide: the sky stays black
   final.v["uFlare"].f[2] = 0; post.set("uSunAt", 0, 0, 0, 0); post.set("uSunFar", 1.);
-  if (v.z < 0 && inI < 0 && !filter) { // where the Sun sits on screen
+  if (v.z < 0 && inI < 0 && !filter && !only) { // where the Sun sits on screen
     double sx = .5 - v.x / v.z / eye.tanX / 2, sy = .5 - v.y / v.z / eye.tanY / 2, size = BODIES[0].radius / visuals[0].dist, a = std::tan(std::min(1.4, size)) / 2, l = std::max({sunHere.x, sunHere.y, sunHere.z}), edge = clamp(1.6 - 2 * std::max(std::abs(sx - .5), std::abs(sy - .5)), 0, 1);
     double here = airBody >= 0 ? clamp(1 - (visuals[airBody].dist - BODIES[airBody].radius) / (BODIES[airBody].air->scaleHeight * 3.2), 0, 1) * clamp(BODIES[airBody].air->density * 4, 0, 1) : 0;
     final.set("uFlare", sx, sy, edge * (l > 0 ? 1 : 0) * clamp(std::pow(.00465 / size, -.35), .25, 1.4) * clamp(1.2 - size * 9, 0, 1) * (.35 + .65 * (1 - here)) * (1 - smooth(1.6, 4., std::log10(sunFar))), std::max(.02, 1 - here * 1.15) * clamp(.03 / size, .05, 1)); final.set("uFlareC", V3{sunHere.x, sunHere.y * .96, sunHere.z * .9}); post.set("uSunAt", sx, sy, a / eye.tanX, a / eye.tanY); post.set("uSunFar", std::min(visuals[0].dist * .5, 1e19));

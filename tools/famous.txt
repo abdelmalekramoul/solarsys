@@ -1,0 +1,56 @@
+# Famous things in our galaxy and next to it. famous.py turns this list into code for both games.
+# name | group | shape | right ascension h m s | declination d m s | light-years | size across in light-years (0: a star) | temperature K | radius in Suns | look | note
+# look of a nebula: seed, red (hydrogen), teal (oxygen), blue (reflected light), stretch, hollow, dust, turn in degrees, stars inside
+# look of a cluster: number of stars drawn, how crowded the middle is
+Sagittarius A* | The galaxy | hole | 17 45 40.04 | -29 00 28.1 | 26670 | 0.0000322 | 0 | 0 | | The black hole in the centre of the galaxy, as heavy as 4.3 million Suns. The glowing gas around it is bent into a ring by its gravity. Stars crowd around it.
+S2 | The galaxy | star | 17 45 40.05 | -29 00 27.9 | 26670 | 0 | 25000 | 7 | | It circles the central black hole every 16 years, at up to 7,700 km/s.
+Pistol Star | The galaxy | star | 17 46 15.24 | -28 50 03.6 | 25000 | 0 | 11800 | 306 | | One of the brightest stars known, close to the centre of the galaxy. Dust hides it from our eyes, so it was found in infrared light.
+Orion Nebula | Nebulae | cloud | 5 35 17.3 | -5 23 28 | 1344 | 24 | 0 | 0 | 3 1 .55 .25 1.15 .16 .75 20 90 | The nearest place where many big stars are being born. You can see it without a telescope, as the middle star of Orion's sword.
+Horsehead Nebula | Nebulae | horse | 5 40 59.0 | -2 27 30 | 1375 | 9 | 0 | 0 | 5 1 .06 .12 1 0 1 0 14 | A cold cloud of dust in the shape of a horse's head, in front of glowing hydrogen.
+Eagle Nebula, Pillars of Creation | Nebulae | pillars | 18 18 48 | -13 49 00 | 5700 | 20 | 0 | 0 | 7 .8 .75 .15 1 .1 .8 0 60 | Columns of gas and dust, five light-years tall, where new stars are forming.
+Carina Nebula | Nebulae | cloud | 10 45 09 | -59 52 04 | 8500 | 230 | 0 | 0 | 11 1 .5 .2 1.1 .2 1 -30 160 | One of the largest nebulae in the galaxy, four times wider than the Orion Nebula and home to Eta Carinae.
+Lagoon Nebula | Nebulae | cloud | 18 03 37 | -24 23 12 | 4100 | 110 | 0 | 0 | 13 1 .3 .22 1.5 .08 1 10 90 | A star nursery cut in two by a dark lane of dust.
+Trifid Nebula | Nebulae | cloud | 18 02 42 | -22 58 18 | 4100 | 34 | 0 | 0 | 19 1 .12 .7 1 .02 1.3 0 40 | Three dark lanes divide a red nebula, with a blue one beside it that only reflects starlight.
+Omega Nebula | Nebulae | cloud | 18 20 26 | -16 10 36 | 5500 | 40 | 0 | 0 | 23 1 .35 .15 1.7 .05 .9 25 50 | One of the brightest and heaviest star nurseries of the galaxy, also called the Swan Nebula.
+Rosette Nebula | Nebulae | cloud | 6 31 55 | 4 56 30 | 5200 | 130 | 0 | 0 | 29 1 .45 .08 1 .42 .7 0 70 | The wind of the young stars in the middle has blown a hole in it.
+North America Nebula | Nebulae | cloud | 20 59 17 | 44 31 44 | 2600 | 90 | 0 | 0 | 31 1 .22 .1 1.2 .1 1.3 40 80 | A cloud of glowing hydrogen beside Deneb. Dark dust in front of it gives it its shape.
+Heart Nebula | Nebulae | cloud | 2 33 22 | 61 26 36 | 7500 | 240 | 0 | 0 | 37 1 .3 .06 1.05 .5 .7 15 80 | A bubble of hydrogen, lit by the hot young stars at its heart.
+California Nebula | Nebulae | cloud | 4 03 18 | 36 25 18 | 1000 | 42 | 0 | 0 | 41 1 .08 .05 2.8 0 .5 -25 10 | A long cloud that glows in the light of the hot star Menkib.
+Bubble Nebula | Nebulae | shell | 23 20 48 | 61 12 06 | 7100 | 8 | 0 | 0 | 43 .8 .65 .25 1 .7 .3 0 2 | A bubble seven light-years wide, blown by the wind of one very hot star.
+Pleiades | Star clusters | cloud | 3 47 00 | 24 07 00 | 444 | 13 | 0 | 0 | 47 0 .03 .5 1.1 0 .15 60 90 | The Seven Sisters. They shine on a cloud of dust that they are flying through.
+Crab Nebula | Star remains | web | 5 34 31.9 | 22 00 52 | 6500 | 11 | 0 | 0 | 53 .8 .4 1.6 1.35 0 .1 -45 1 | What is left of a star whose explosion was seen in the year 1054. A pulsar turns 30 times a second in the middle.
+Veil Nebula | Star remains | web | 20 51 00 | 30 40 00 | 2400 | 130 | 0 | 0 | 59 1 .95 .05 1.1 1 0 0 0 | Threads of gas from a star that exploded 10,000 to 20,000 years ago. It covers six times the width of the full Moon.
+Cassiopeia A | Star remains | web | 23 23 24 | 58 48 54 | 11000 | 10 | 0 | 0 | 61 1 .55 .5 1 .6 0 0 1 | The shell of a star whose light would have reached the Earth around 1680. It is still racing outwards.
+Ring Nebula | Star remains | shell | 18 53 35.1 | 33 01 45 | 2570 | 2.6 | 0 | 0 | 67 1 .75 .35 1.3 .66 0 60 1 | The outer layers of a star like the Sun, blown off when it died. The Sun will do the same in some five billion years.
+Helix Nebula | Star remains | shell | 22 29 38.6 | -20 50 14 | 655 | 5.7 | 0 | 0 | 71 1 .6 .3 1.12 .62 .1 20 1 | One of the nearest dying stars, often called the Eye of God.
+Dumbbell Nebula | Star remains | shell | 19 59 36.4 | 22 43 16 | 1360 | 2.9 | 0 | 0 | 73 .8 .9 .25 1.45 .3 0 35 1 | The first nebula of its kind to be found, in 1764.
+Cat's Eye Nebula | Star remains | shell | 17 58 33.4 | 66 37 59 | 3300 | 0.42 | 0 | 0 | 79 .75 1 .45 1.35 .5 0 -20 1 | A dying star that has thrown off shell after shell of gas.
+Butterfly Nebula | Star remains | wings | 17 13 44.3 | -37 06 11 | 3400 | 3 | 0 | 0 | 83 1 .5 .3 1 0 .2 -8 1 | Two wings of gas from one of the hottest stars known, at more than 200,000 degrees.
+Eta Carinae | Star remains | wings | 10 45 03.6 | -59 41 04 | 7500 | 0.65 | 0 | 0 | 89 .9 .3 .6 1 1 .4 40 1 | Two giant stars inside two clouds that they threw out in the 1840s. One of them may explode soon, on the scale of stars.
+Omega Centauri | Star clusters | ball | 13 26 47.3 | -47 28 46 | 17090 | 150 | 0 | 0 | 5200 .16 | The biggest ball of stars in the galaxy: ten million of them, 12 billion years old. It may be the heart of a small galaxy that ours swallowed.
+47 Tucanae | Star clusters | ball | 0 24 05.7 | -72 04 53 | 14500 | 120 | 0 | 0 | 4600 .1 | A bright ball of about a million old stars, beside the Small Magellanic Cloud in the sky.
+Hercules Cluster | Star clusters | ball | 16 41 41.2 | 36 27 36 | 23200 | 145 | 0 | 0 | 4200 .13 | Several hundred thousand old stars. In 1974 people sent it a radio message, which will arrive in some 23,000 years.
+Double Cluster | Star clusters | group | 2 20 30 | 57 08 00 | 7500 | 110 | 0 | 0 | 900 .25 | Two young star clusters side by side, only about 14 million years old.
+Westerlund 1 | Star clusters | group | 16 47 04 | -45 51 05 | 12900 | 9 | 0 | 0 | 700 .2 | The heaviest young star cluster in the galaxy, full of giant stars, behind thick dust.
+Hyades | Star clusters | sky | 4 26 54 | 15 52 00 | 153 | 20 | 0 | 0 | | The nearest star cluster to the Sun. It draws the face of Taurus, the bull.
+Betelgeuse | Famous stars | star | 5 55 10.3 | 7 24 25 | 548 | 0 | 3600 | 760 | | A red giant at the shoulder of Orion. In the place of the Sun it would reach past the orbit of Mars. It will explode one day.
+Rigel | Famous stars | star | 5 14 32.3 | -8 12 06 | 860 | 0 | 12100 | 79 | | The blue giant at the foot of Orion, 120,000 times brighter than the Sun.
+Antares | Famous stars | star | 16 29 24.5 | -26 25 55 | 550 | 0 | 3660 | 680 | | The red heart of the Scorpion, a giant near the end of its life.
+Polaris | Famous stars | star | 2 31 49.1 | 89 15 51 | 447 | 0 | 6015 | 46 | | The North Star. The axis of the Earth points almost straight at it.
+Deneb | Famous stars | star | 20 41 25.9 | 45 16 49 | 2615 | 0 | 8525 | 203 | | One of the farthest stars that you can see with your own eyes.
+Canopus | Famous stars | star | 6 23 57.1 | -52 41 44 | 310 | 0 | 7400 | 73 | | The second brightest star of the night sky.
+Arcturus | Famous stars | star | 14 15 39.7 | 19 10 57 | 36.7 | 0 | 4290 | 25.4 | | An orange giant, and the brightest star of the northern sky.
+Aldebaran | Famous stars | star | 4 35 55.2 | 16 30 33 | 65 | 0 | 3900 | 45 | | The eye of the bull, an orange giant.
+Mira | Famous stars | star | 2 19 20.8 | -2 58 39 | 300 | 0 | 3000 | 370 | | A red giant that swells and shrinks. In 332 days it goes from easy to see to invisible, and back.
+Algol | Famous stars | star | 3 08 10.1 | 40 57 20 | 90 | 0 | 12550 | 2.7 | | The Demon Star. It dims every 2.9 days, when a second star passes in front of it.
+VY Canis Majoris | Famous stars | star | 7 22 58.3 | -25 46 03 | 3820 | 0 | 3490 | 1420 | | One of the largest stars known. In the place of the Sun it would swallow Jupiter.
+UY Scuti | Famous stars | star | 18 27 36.5 | -12 27 59 | 5900 | 0 | 3550 | 909 | | A red giant hundreds of times wider than the Sun. It was once thought to be the largest star of all.
+Stephenson 2 DFK 1 | Famous stars | star | 18 39 02.4 | -6 05 10 | 18900 | 0 | 3200 | 2150 | | Perhaps the largest star known, but its size is very uncertain.
+Cygnus X-1 | Famous stars | star | 19 58 21.7 | 35 12 06 | 7200 | 0 | 31000 | 22 | | A blue giant with a black hole beside it that pulls gas from it: the first black hole that was widely accepted. The hole itself is too small to see.
+TRAPPIST-1 | Famous stars | star | 23 06 29.4 | -5 02 29 | 40.7 | 0 | 2566 | .119 | | A tiny red star with seven planets the size of the Earth.
+Tabby's Star | Famous stars | star | 20 06 15.5 | 44 27 25 | 1470 | 0 | 6750 | 1.58 | | It dims in a strange way, probably because of clouds of dust around it.
+Large Magellanic Cloud | Beyond the galaxy | sky | 5 23 34 | -69 45 22 | 163000 | 26000 | 0 | 0 | | A small galaxy that circles ours. It is easy to see from the southern half of the Earth.
+Tarantula Nebula | Beyond the galaxy | cloud | 5 38 38 | -69 05 42 | 160000 | 900 | 0 | 0 | 97 1 .7 .3 1.1 .12 .7 0 200 | The most active star nursery near us, in the Large Magellanic Cloud. In the place of the Orion Nebula it would cast shadows on the Earth.
+R136a1 | Beyond the galaxy | star | 5 38 42.4 | -69 06 03 | 163000 | 0 | 46000 | 43 | | The heaviest star known, about 200 times the mass of the Sun, in the middle of the Tarantula Nebula.
+Small Magellanic Cloud | Beyond the galaxy | sky | 0 52 45 | -72 49 43 | 200000 | 19000 | 0 | 0 | | The smaller companion of our galaxy.
+Andromeda Galaxy | Beyond the galaxy | disc | 0 42 44.3 | 41 16 09 | 2500000 | 152000 | 0 | 0 | 9000 .12 | The nearest big galaxy, with about a trillion stars. Its light left when the first humans were living on the Earth.

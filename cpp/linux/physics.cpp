@@ -2,6 +2,7 @@
 #include <cstdio>
 #include "../autopilot.h"
 #include "../platform.h"
+#include "../deep.h"
 static int bad = 0, all = 0;
 static void near(const char* what, double got, double want, double tolerance) { all++; bool ok = std::abs(got - want) <= tolerance; if (!ok) bad++; std::printf("%s %s: %.6g (expected %.6g within %.2g)\n", ok ? "ok  " : "BAD ", what, got, want, tolerance); }
 static Ship make(double h = 0) { return Ship([h](int, const V3& p, Ground& g) { g.h = h; g.size = 1; g.normal = p.unit(); return true; }); }
@@ -24,5 +25,11 @@ int main() {
     s.setMode(Mode::Star); s.setLevel(10); s.throttle = 1; s.hold = Hold::Steady; s.quat = facing(s.pos.unit(), {0, 1, 0}); bool edge = false; for (int i = 0; i < 30 * 240; i++) { s.step(1 / 30., 1, {}); for (auto& e : s.events) edge |= e.type == Event::Edge; s.events.clear(); } near("The ship stops at the edge, light-years from the Sun", (STARS[s.sky.home].at() + (s.pos + s.sky.pos[s.ref]) / LIGHT_YEAR).len(), REACH, .1); near("and says so", edge, 1, 0); s.goHome(0);
   }
   { Weather w = airAt(EARTH, 11000); near("Air pressure at 11 km, kPa", w.pressure, 22.6, 1); near("Air temperature at 11 km, K", w.kelvin, 216.7, 2); }
+  { // the telescope finds the same stars again, and more of them the more it magnifies
+    auto sky = [] { auto d = std::make_unique<DeepSky>(); d->start(platform::asset("sky/galaxy.bin"), 4 * 99, std::make_shared<Bunch>("real", 0), {}); d->ready(true); return d; }; auto made = [](DeepSky& d, const V3& at, double half, bool clear) { for (int i = 0; i < 3; i++) d.collect(at, half, {}, clear, 9); std::vector<V3> l; for (auto& b : d.bunches) if (b.from->key == "made" || b.from->key == "behind the dust") l.insert(l.end(), b.from->at.begin(), b.from->at.end()); return l; };
+    auto a = sky(), b = sky(); V3 mid = sights()[0]->at.unit(); auto one = made(*a, mid, 1e-4, false), other = made(*b, mid, 1e-4, false); bool same = one.size() == other.size(); for (size_t i = 0; same && i < one.size(); i++) same = (one[i] - other[i]).len() == 0; near("The telescope finds the same stars again", same, 1, 0); near("Stars around the centre of the galaxy at 5,800 times", one.size(), 5000, 3500); near("Infrared shows more", made(*a, mid, 1e-4, true).size() > one.size(), 1, 0);
+    near("Faintest star at the finest level, magnitude", limitOf(levelFor(2e-5)), 27, 2); V3 c = sights()[0]->at; auto e = sightById("edge near"), f = sightById("edge far"); near("The near edge is on our side, light-years from the centre", e && e->at.len() < c.len() ? (e->at - c).len() : 0, 46000, 6000); near("The far edge is behind the centre, light-years from us", f ? f->at.len() : 0, 70000, 12000);
+    Known k = starFrom(-26.74, AU / LIGHT_YEAR, 0, 5772, true); near("The Sun's light from its magnitude, in Suns", k.L, 1, .1); near("The Sun's radius from its magnitude, km", k.radius / 1000, 695700, 40000); near("Name of a place in the sky", coordinates(V3{0, .3977771559, .9174820621}) .size() > 12, 1, 0);
+  }
   std::printf("%d checks, %d wrong\n", all, bad); return bad ? 1 : 0;
 }

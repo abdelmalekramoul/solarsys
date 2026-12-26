@@ -21,6 +21,7 @@ struct Tex {
 using TexP = std::shared_ptr<Tex>;
 enum { Repeat = 1, RepeatX = 2, Nearest = 4, Mips = 8, Compare = 16 };
 TexP texture(int w, int h, GLenum internal, GLenum format, GLenum type, const void* data, int flags = 0);
+TexP volume(int n, const uint8_t* data); // a cube of gray values that repeats in every direction
 TexP pixel(int r, int g, int b, int a = 255, bool srgb = false);
 struct Baked { int w = 0, h = 0; GLenum internal = 0, format = 0; bool packed = false; V3 hue{1, 1, 1}; bool gray = false; std::vector<std::vector<uint8_t>> mips; }; // ready for the chip, made on any thread
 Baked bake(Image&& im, bool srgb, bool gray, bool squeeze);
@@ -83,6 +84,6 @@ TargetP target(int w, int h, GLenum color, int samples = 0, bool depth = false, 
 TargetP shadowTarget(int size);
 void begin(const Target* t, int w = 0, int h = 0); // null: the window
 void resolve(const Target& t);                     // makes a smoothed picture readable
-enum Blend { Solid, Add, Mix };
+enum Blend { Solid, Add, Mix, Over }; // Over: like Mix, for colours that are already multiplied with their cover
 void state(bool depthTest, bool depthWrite, Blend b, int cull); // cull: 0 none, 1 back, -1 front
 }

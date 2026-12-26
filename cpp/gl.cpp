@@ -42,6 +42,10 @@ TexP texture(int w, int h, GLenum internal, GLenum format, GLenum type, const vo
   glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, format, type, data); if (flags & Mips && data) glGenerateMipmap(GL_TEXTURE_2D);
   sampling(*t, flags); return t;
 }
+TexP volume(int n, const uint8_t* data) {
+  auto t = std::make_shared<Tex>(); t->target = GL_TEXTURE_3D; glGenTextures(1, &t->id); glBindTexture(GL_TEXTURE_3D, t->id); t->w = t->h = n; t->ok = true; glTexImage3D(GL_TEXTURE_3D, 0, GL_R8, n, n, n, 0, GL_RED, GL_UNSIGNED_BYTE, data);
+  sampling(*t, Repeat); glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT); return t;
+}
 TexP pixel(int r, int g, int b, int a, bool srgb) { uint8_t p[4] = {(uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)a}; auto t = texture(1, 1, srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, p, Repeat); t->ok = false; return t; }
 
 bool nearlyGray(const Image& im, V3& hue) {
@@ -110,7 +114,7 @@ Prog::Prog(const std::string& vert, const std::string& frag, const std::string& 
   GLint n = 0, unit = 0; glGetProgramiv(id, GL_ACTIVE_UNIFORMS, &n); glUseProgram(id);
   for (int i = 0; i < n; i++) {
     char s[80]; GLint c; GLenum t; glGetActiveUniform(id, i, sizeof s, nullptr, &c, &t, s); if (char* k = std::strchr(s, '[')) *k = 0;
-    U x{s, glGetUniformLocation(id, s), t, c, -1}; if (t == GL_SAMPLER_2D || t == GL_SAMPLER_2D_SHADOW) { x.unit = unit++; glUniform1i(x.loc, x.unit); } at[s] = (int)u.size(); u.push_back(x);
+    U x{s, glGetUniformLocation(id, s), t, c, -1}; if (t == GL_SAMPLER_2D || t == GL_SAMPLER_2D_SHADOW || t == GL_SAMPLER_3D) { x.unit = unit++; glUniform1i(x.loc, x.unit); } at[s] = (int)u.size(); u.push_back(x);
   }
 }
 void Prog::send(const U& u, const Val& v) {
@@ -214,7 +218,7 @@ void resolve(const Target& t) {
 }
 void state(bool depthTest, bool depthWrite, Blend b, int cull) {
   if (depthTest || depthWrite) { glEnable(GL_DEPTH_TEST); glDepthFunc(!depthTest ? GL_ALWAYS : caps.reversed ? GL_GEQUAL : GL_LEQUAL); } else glDisable(GL_DEPTH_TEST);
-  glDepthMask(depthWrite); if (b == Solid) glDisable(GL_BLEND); else { glEnable(GL_BLEND); if (b == Add) glBlendFunc(GL_ONE, GL_ONE); else glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); }
+  glDepthMask(depthWrite); if (b == Solid) glDisable(GL_BLEND); else { glEnable(GL_BLEND); if (b == Add) glBlendFunc(GL_ONE, GL_ONE); else if (b == Over) glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); else glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA); }
   if (cull) { glEnable(GL_CULL_FACE); glCullFace(cull > 0 ? GL_BACK : GL_FRONT); } else glDisable(GL_CULL_FACE);
 }
 }

@@ -21,26 +21,6 @@ void Settings::load() {
 }
 void Settings::save() const { std::ostringstream o; each(*this, [&](const char* n, const auto& f) { o << n << ' ' << (double)f << '\n'; }); platform::save("settings.txt", o.str()); }
 
-// ---- telescope ---------------------------------------------------------------------------------------------------------
-
-void Telescope::point(const Target& t) { target = t; panX = panY = 0; autoPower = tracking = true; focus = focus > .5 ? .12 : .88; slide = 0; } // a new distance: the picture has to be found again
-double Telescope::fit(const Ship& s) const { const Body& B = BODIES[target.body]; double size = target.type == Target::World ? B.radius * (target.body == SATURN ? 2.5 : 1.35) : target.type == Target::Station ? 110 : target.type == Target::Place ? (target.body == s.ref ? 6000 : B.radius * .12) : B.radius; return clamp(std::tan(30 * DEG) * far / size, 1, MOST); }
-template <class F> void Telescope::update(const Ship& s, double dt, double dx, double dy, double zoom, double height, F bearing, CameraState& cam) {
-  constexpr double STAND = 120; const double WIDE = std::tan(30 * DEG); const Target& t = target; far = std::max(1., bearing(t, toTarget)); if (zoom) { want = clamp(want * std::pow(.8, zoom), 1, MOST); autoPower = false; } if (autoPower) want = fit(s);
-  power = std::exp(lerp(std::log(power), std::log(want), ease(5, dt))); double px = 2 * WIDE / power / height; auto frame = [](const V3& f) { return facing(f, std::abs(f.y) > .985 ? V3{1, 0, 0} : V3{0, 1, 0}); };
-  if (tracking) { panX -= dx * px; panY += dy * px; look = frame(toTarget) * V3{panX, panY, -1}.unit(); } else if (dx || dy) look = frame(look) * V3{-dx * px, dy * px, -1}.unit();
-  sharp = .5 + .2 * std::sin(std::log10(far) * 1.3) + .14 * std::sin(std::log10(power) * 2.1); // a real eyepiece has to move for every distance and every magnification
-  if (autoFocus) { double d = std::min(dt, .05); slide += ((sharp - focus) * 46 - slide * 8.5) * d; focus = clamp(focus + slide * d, 0, 1); } else slide = 0;
-  const Body& B = BODIES[t.body]; V3 c = s.sky.pos[t.body] - s.sky.pos[s.ref] - s.pos; double D = c.len(); c = c.unit(); double stand = t.body == 0 && D < B.radius * 400 && blocked(s) != s.ref ? D : std::min(D, B.radius * STAND), k = D / stand, ahead = dot(look, c), half = WIDE / power * k; V3 side = look - c * ahead; double l = side.len(), off = ahead > 0 ? l / ahead : 9;
-  body = t.body;
-  if (t.type != Target::Station && t.body != s.ref && half < .7 && off * k < .7) { widen = k; cam.ref = t.body; cam.pos = c * -stand; V3 f = c; if (l > 1e-15) f = (f + side / l * (off * k)).unit(); cam.quat = frame(f); seen = f; } // drawn from nearby with a wider lens: the same picture, without rounding errors
-  else { widen = 1; cam.ref = s.ref; cam.pos = s.pos + s.around.up * 5; cam.quat = frame(look); seen = look; }
-  cam.fov = clamp(2 * std::atan(WIDE / power * widen) / DEG, 1e-7, 80);
-}
-int Telescope::blocked(const Ship& s) const {
-  for (int i = 0; i < N_BODIES; i++) { if (i == target.body && target.type == Target::World) continue; V3 a = s.sky.pos[i] - s.sky.pos[s.ref] - s.pos; double along = dot(a, toTarget); if (along <= 0 || along > far - (i == target.body ? BODIES[i].radius * .02 : 0)) continue; if ((a - toTarget * along).len() < BODIES[i].radius * .998) return i; } return -1;
-}
-
 // ---- starting up ---------------------------------------------------------------------------------------------------------
 
 Game::Game() : ship([this](int body, const V3& p, Ground& out) { Surface* s = world ? world->surface(body) : nullptr; if (!s || !s->ready() || s->groundAt(p, out) < 0) return false; if (built) built->pad(body, p, out); return true; }), pilot(ship) {
@@ -119,7 +99,7 @@ void Game::act(Act x) {
   if (page != Page::Flight || loading < 1 || !s.crashed.empty()) return;
   auto window = [&](Panel p) { panel = panel == p ? Panel::None : p; sound.click(); };
   switch (x) {
-    case Act::LevelUp: case Act::LevelDown: pilotOff(); s.setLevel(s.lv() + (x == Act::LevelUp ? 1 : -1)); sound.click(); break;
+    case Act::LevelUp: case Act::LevelDown: if (view == View::Scope) { scope.zoomBy(x == Act::LevelUp ? 1.5 : 1 / 1.5); break; } pilotOff(); s.setLevel(s.lv() + (x == Act::LevelUp ? 1 : -1)); sound.click(); break;
     case Act::Cut: s.throttle = 0; pilotOff(); sound.click(); break;
     case Act::Hover: engine(s.mode == Mode::Hover ? Mode::Main : Mode::Hover); break; case Act::Light: engine(!s.light() ? lastLight : s.around.inside < 1 ? Mode::Hover : Mode::Main); break;
     case Act::Engine1: case Act::Engine2: case Act::Engine3: case Act::Engine4: case Act::Engine5: case Act::Engine6: engine(Mode((int)x - (int)Act::Engine1)); break;
@@ -130,7 +110,8 @@ void Game::act(Act x) {
     case Act::Hold: { std::vector<Hold> l = {Hold::Steady, Hold::Level, Hold::Prograde, Hold::Retrograde, Hold::Target, Hold::Out}; if (!target) l.erase(l.begin() + 4); auto i = std::find(l.begin(), l.end(), s.hold); s.hold = i == l.end() || i + 1 == l.end() ? l[0] : *(i + 1); say("Nose: " + lower(HOLD_NAME[(int)s.hold]) + "."); sound.click(); break; }
     case Act::View: { View was = view; useScope(false); view = was == View::Chase ? View::Cockpit : was == View::Cockpit ? View::Nose : View::Chase; head = {}; zoom = 1; snap = 1; sound.click(); break; }
     case Act::Map: go(Page::Map); sound.click(); break; case Act::Help: go(Page::Controls); break; case Act::WarpUp: setWarp(warp + 1); break; case Act::WarpDown: setWarp(warp - 1); break;
-    case Act::Next: { auto l = nearby(); size_t i = 0; while (i < l.size() && l[i].name != target.name) i++; const Target& t = l[i >= l.size() ? 0 : (i + 1) % l.size()]; setTarget(t); if (view == View::Scope) scope.point(t); break; }
+    case Act::Infrared: if (view == View::Scope) { scope.infrared = !scope.infrared; sound.click(); } break;
+    case Act::Next: if (view == View::Scope && scope.sight()) { auto& l = sights(); size_t i = 0; while (i < l.size() && l[i]->id != scope.target.sight->id) i++; auto& q = l[i >= l.size() ? 0 : (i + 1) % l.size()]; useScope(true, skyTarget(q)); say(q->name + "."); break; } else { auto l = nearby(); size_t i = 0; while (i < l.size() && l[i].name != target.name) i++; const Target& t = l[i >= l.size() ? 0 : (i + 1) % l.size()]; setTarget(t); if (view == View::Scope) scope.point(t); break; }
     default: break;
   }
 }
@@ -141,9 +122,18 @@ void Game::engine(Mode m) {
 }
 void Game::useScope(bool on, const Target& t) {
   if (on == (view == View::Scope) && !t) return; snap = 2; sound.click(); if (!on) { view = View::Chase; if (world) world->gaze.reset(), world->home.reset(); return; }
-  view = View::Scope; panel = Panel::None; Target T = t ? t : scope.target ? scope.target : target; if (T && !T.body && T.star != ship.sky.home) T = {}; if (T) { scope.point(T); return; }
+  view = View::Scope; panel = Panel::None; Target T = t ? t : scope.target ? scope.target : target; if (T && !T.body && T.type != Target::Sky && T.star != ship.sky.home) T = skyTarget(sightOfStar(T.star)); // a star that is not here is part of the sky
+  if (T.type == Target::Sky && T.sight->star == ship.sky.home) T = starTarget(T.sight->star); if (T) { scope.point(T); return; } if (ship.sky.home) { lookAt("Orion Nebula"); return; }
   std::vector<std::pair<double, int>> l; for (int i = 1; i < N_BODIES; i++) if (i != ship.ref) l.push_back({-BODIES[i].radius / reach(bodyTarget(i)), i}); std::sort(l.begin(), l.end()); // the largest world in the sky that nothing hides
   for (auto& [k, i] : l) { scope.point(bodyTarget(i)); scope.far = bearing(scope.target, scope.toTarget); if (scope.blocked(ship) < 0) break; }
+}
+void Game::randomStar() { if (world) if (auto s = world->stars.deep.random()) useScope(true, skyTarget(s)); }
+void Game::lookAt(const std::string& id) { if (world) world->stars.deep.ready(true); if (auto s = sightById(id)) useScope(true, skyTarget(s)); }
+void Game::pickSky(double x, double y) { // the star, the nebula or the world under a tap
+  if (std::hypot(x, y) > .92 || !scope.gaze) return; Target t; double best = .09, px, py; V3 d; auto off = [&](const Target& o) { double r = bearing(o, d); return scope.project(d, px, py) ? std::hypot(px - x, py - y) - Autopilot::radius(o) / r / scope.half() : 9; };
+  if (!scope.gaze->only) for (int i = ship.sky.home ? 1 : 0; i < N_BODIES; i++) { Target o = bodyTarget(i); if (double k = off(o); k < best) { best = k; t = o; } } double aspect = (double)width / height;
+  if (!t || best > .02) { if (auto seen = world->stars.pick(x / aspect, y, aspect, .09); seen.i >= 0) t = skyTarget(world->stars.deep.sightOf(seen)); } if (!t) for (auto& s : sights()) { Target o = skyTarget(s); if (double k = off(o); k < best) { best = k; t = o; } }
+  if (!t) return; if (t.type == Target::Sky && t.sight->star == ship.sky.home) t = starTarget(ship.sky.home); sound.click(); bearing(t, d); scope.follow(t, d);
 }
 void Game::enterOrbit(int body, bool fixed, double h, Tilt tilt) { double lat = 0, lon = 0; if (body == ship.ref) below(lat, lon); Target t = fixed ? fixedOrbit(body, lat, lon) : movingOrbit(ship, body, h, tilt); if (!body) t.star = ship.sky.home; flyTo(t); }
 void Game::below(double& lat, double& lon) const { latLonFromDir(ship.toBody(ship.pos).unit(), lat, lon); }
@@ -236,10 +226,10 @@ void Game::follow(double dt) {
 
 void Game::camera(double dt, bool live) {
   Ship& s = ship; auto& O = orbit; CameraState& c = cam; const Around& A = s.around; double dx = look.x, dy = look.y, z = look.zoom; look.x = look.y = look.zoom = 0; c.ref = s.ref;
-  if (view == View::Scope && !scope.target.body && scope.target.type == Target::World && scope.target.star != s.sky.home) useScope(false); // the ship left for another star
+  if (view == View::Scope && !scope.target.body && scope.target.type == Target::World && scope.target.star != s.sky.home) useScope(true, scope.target); // the ship left for another star
   if (view == View::Scope) {
-    scope.update(s, dt, dx, dy, z, height, [this](const Target& t, V3& o) { return bearing(t, o); }, c);
-    world->gaze = World::Gaze{scope.body, scope.seen, std::atan(std::tan(c.fov * DEG / 2) * std::hypot(1, (double)width / height)), scope.widen < 3, scope.widen > 1 || sunSeen > 1e-3}; if (c.ref != s.ref) world->home = World::Home{s.ref, -s.pos}; else world->home.reset(); return;
+    if (z) scope.zoomBy(std::pow(.72, z), look.atX, look.atY); scope.update(s, dt, dx, dy, height, (double)width / height, [this](const Target& t, V3& o) { return bearing(t, o); }, c);
+    world->gaze = scope.gaze; auto& g = *world->gaze; g.filter |= !g.body && sunSeen > 1e-3; if (c.ref != s.ref || g.ball) world->home = World::Home{s.ref, -s.pos}; else world->home.reset(); return;
   }
   if (view == View::Chase) {
     if (z) O.dist = clamp(O.dist * std::pow(1.14, z), 19, 320); if (dx || dy) { O.yaw -= dx * .0052; O.pitch = clamp(O.pitch + dy * .0045, -1.45, 1.5); O.idle = 0; } else O.idle += dt;
@@ -258,7 +248,7 @@ void Game::camera(double dt, bool live) {
   if (O.shake > .005) { double t = now * 40, w = O.shake * (view == View::Chase ? .0016 : .003); c.quat = (c.quat * Q{std::sin(t * 1.7) * w, std::sin(t * 2.3 + 1) * w, std::sin(t * 1.3 + 2) * w, 1}.unit()).unit(); }
 }
 void Game::draw(double dt, bool live, const Commands& cmd) {
-  World& W = *world; Ship& s = ship; const Around& A = s.around; V3 rel = s.pos + s.sky.pos[s.ref] - s.sky.pos[cam.ref] - cam.pos; bool scoped = view == View::Scope; W.resize(width, height); W.beta = s.forward() * (s.light() && !scoped ? std::tanh(s.cruiseSpeed / C_LIGHT * .8) * (s.mode == Mode::Star ? .6 : .93) : 0); // starlight bends forward by the real formula below light speed; beyond it the picture just keeps narrowing
+  World& W = *world; Ship& s = ship; const Around& A = s.around; V3 rel = s.pos + s.sky.pos[s.ref] - s.sky.pos[cam.ref] - cam.pos; bool scoped = view == View::Scope; W.resize(width, height, scoped); W.beta = s.forward() * (s.light() && !scoped ? std::tanh(s.cruiseSpeed / C_LIGHT * .8) * (s.mode == Mode::Star ? .6 : .93) : 0); // starlight bends forward by the real formula below light speed; beyond it the picture just keeps narrowing
   W.place(s.sky, cam); W.things.clear(); bool gone = !s.crashed.empty(), inside = view != View::Chase; model->inside = view == View::Cockpit && !gone; double sunG = W.sunHere.y;
   double light = clamp(W.energyHere * (.2 * (A.density > .02 ? 1 : .35)) * std::max(.02, sunG), .004, .6); model->update(W, rel, s.quat, s.gear, now, {s.fx.main, s.fx.lift, cmd.pitch, cmd.yaw, cmd.roll, s.throttle, light, gone || view == View::Nose || scoped, gone || scoped}); if (model->inside && drawScreens) drawScreens();
   double lamp = s.gear > .5 && !gone && sunG < .35 ? 1.4 * (1 - sunG / .35) : 0; W.solid.set("uLampOn", lamp); if (lamp) { W.solid.set("uLampPos", s.quat * V3{0, -1.6, -9} + rel); W.solid.set("uLampDir", s.quat * V3{0, -.5, -.86}.unit()); }

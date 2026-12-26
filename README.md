@@ -38,6 +38,14 @@ Open Menu > Settings. You can change everything while you fly.
 ## What is real and what is not
 Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions.
 
+## The telescope
+- **Every star.** The more you zoom, the more stars appear, about 100 billion in all, and each can be magnified until you see its surface (up to 5 trillion times). A star is always found again in the same place.
+- **Controls.** Spread two fingers to zoom to what is between them, hold + or −, drag to look around, tap a star, a nebula or a world to follow it. "See it close" finds the zoom that fits, "Whole sky" goes back.
+- **From the centre to the edge.** Buttons go to the black hole in the centre of the galaxy, to the last stars on both sides, or to any star at random. Infrared sees through the dust.
+- **52 famous things** in their real places, with their real distance and size (`tools/famous.txt`, made into code by `tools/famous.py`): nebulae, star clusters, giant stars, remains of exploded stars, the Andromeda Galaxy. They are clouds of gas worked out in three dimensions, not photographs.
+
+No real telescope can zoom this far. The stars beyond the catalogue, the inner shapes of the nebulae and the look of the surface of other stars are made up.
+
 ## The stars
 
 The sky has no picture in it. Every star is a point with its own place in space, so the sky changes when you travel.

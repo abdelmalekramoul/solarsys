@@ -20,7 +20,7 @@ private:
   void events(); void panelBox(const Rect& r); double sheet(std::string_view title); void letGo();
   // pages
   int missionAt = -1, freeAt = 0, freeLight = 1; double fade = 0; Page shown = Page::Title; void title(), missions(), freeFlight(), settings(), controls(), credits(), pause(), ending(std::string_view head, const std::string& text), hud(), symbols(bool on), wayAhead(), clock(double cx, double y), timePanel(), orbitPanel(), systemsPanel(), scopeView(), screens(), sticks(), says();
-  Commands hands; double stickX = 0, stickY = 0; bool orbitFixed = false, orbitThere = false; double orbitK = -1; int orbitTilt = 0; bool pickOpen = false; double lastScreens = -1; int qualityWas = -2; bool onlineWas = true;
+  Commands hands; double stickX = 0, stickY = 0; bool orbitFixed = false, orbitThere = false; double orbitK = -1; int orbitTilt = 0; bool pickOpen = false; int pickGroup = 0; double zoomed = 0; double lastScreens = -1; int qualityWas = -2; bool onlineWas = true;
   // map
   int mapCenter = 0; Target pick; bool flatMap = false, hasSpot = false; double spotLat = 0, spotLon = 0, mapLon = 0, mapLat = 0, mapZoom = 1; bool nearMap = false; double starTurn = .5, starTip = .5, starZoom = 1; int how = 0, pictureOf = -1, pictureJob = 0; gl::TexP picture; void map(), chart(const Rect& r), starChart(const Rect& r), flat(const Rect& r); void takePick(const Target& t); struct Placed { double x, y, r; int i; }; std::vector<Placed> placed;
 };

@@ -9,7 +9,7 @@ in vec4 light;
 #else
 #define SMALL 1.7
 #endif
-uniform float uPixel, uGain; uniform vec3 uShip; // light-years from the Sun
+uniform float uPixel, uGain, uClear; uniform vec3 uShip; // light-years from the Sun
 uniform vec3 uBeta; // velocity as a share of light speed
 out vec3 vC;
 vec3 aberrate(vec3 n, out float doppler){
@@ -24,9 +24,9 @@ void main(){
 #if defined(GALAXY)
   n = vec3(aDir, 1. - abs(aDir.x) - abs(aDir.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x < 0. ? -1. : 1., n.y < 0. ? -1. : 1.);
   float far = 32. * exp2(17. * aData.x), x = log(.43313 * pow(10., aData.y)); vec3 to = normalize(n) * far - uShip; float now = max(length(to), 8.); n = to / now;
-  c = exp(vec3(.0988, -.0282, -.0687) + x * (vec3(-.6258, .1025, .9735) + x * (vec3(.1789, -.2182, -.9178) + x * (vec3(-.0015, .0872, .6535) - x * vec3(0., 0., .1954))))) * exp(aData.z * 6. * vec3(.12, 0., -.18));
+  c = exp(vec3(.0988, -.0282, -.0687) + x * (vec3(-.6258, .1025, .9735) + x * (vec3(.1789, -.2182, -.9178) + x * (vec3(-.0015, .0872, .6535) - x * vec3(0., 0., .1954))))) * exp(aData.z * 6. * vec3(.12, 0., -.18) * (1. - uClear));
   uint h = uint(gl_VertexID) * 747796405u + 2891336453u; h = ((h >> ((h >> 28) + 4u)) ^ h) * 277803737u; // like real stars: many faint ones, a few bright ones
-  f = exp2(aData.w * 12. - 6.) * pow(far / now, 1.72) * .254 / (float(h >> 8) / 16777216. + .02);
+  f = exp2(aData.w * 12. - 6. + aData.z * 7.5 * uClear) * pow(far / now, 1.72) * .254 / (float(h >> 8) / 16777216. + .02);
 #elif defined(PLACE)
   vec3 to = position - uShip; float now = max(length(to), 1.); n = to / now; c = light.rgb; f = light.w * pow(now, -1.72);
 #else
