@@ -1,5 +1,5 @@
 import { AdditiveBlending, DoubleSide, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedBufferGeometry, BufferAttribute, Mesh, Object3D, Quaternion, ShaderMaterial, Vector3, type IUniform } from 'three';
-import { DEPTH_FRAG, DEPTH_FRAG_PARS, DEPTH_VERT, DEPTH_VERT_PARS, NOISE } from './glsl.ts';
+import { DEPTH_FRAG, DEPTH_FRAG_PARS, DEPTH_VERT, DEPTH_VERT_PARS, NOISE, STAR } from './glsl.ts';
 
 /** Pieces along each thread of plasma. */
 const STEPS = 40;
@@ -78,13 +78,13 @@ export class Storms {
           if (vA <= 0.001) { gl_Position = vec4(0., 0., -9., 1.); return; }
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); ${DEPTH_VERT}
         }`,
-      fragmentShader: `precision highp float; ${DEPTH_FRAG_PARS} in vec2 vQ; in float vA, vHeat, vSeed, vBody; out vec4 frag; uniform float uStorm; ${NOISE}
+      fragmentShader: `precision highp float; ${DEPTH_FRAG_PARS} in vec2 vQ; in float vA, vHeat, vSeed, vBody; out vec4 frag; uniform float uStorm; ${NOISE} ${STAR}
         void main(){ ${DEPTH_FRAG}
           float n = vnoise(vec3(vQ.x * 17. - uStorm * 1.5, vSeed, vQ.y * 1.3)) * .65 + vnoise(vec3(vQ.x * 53. - uStorm * 3.1, vSeed + 9., vQ.y * 2.6)) * .35;
           if (vBody > .5) n = n * .45 + fbm(vec3(vQ.x * 9. - uStorm * .9, vSeed, vQ.y * 2.2)) * .75;
           float soft = max(exp(-vQ.y * vQ.y * 3.4) - .034, 0.), heat = clamp(vHeat * (.35 + n) + soft * .22 - .12, 0., 1.);
           vec3 c = mix(vec3(1., .13, .015), vec3(1., .62, .2), smoothstep(.15, .75, heat)); c = mix(c, vec3(1., .93, .75), smoothstep(.72, 1., heat));
-          frag = vec4(c * soft * vA * (.25 + 1.5 * n * n + heat * .9) * 1.15, 1.); }`,
+          frag = vec4(star(c * soft * vA * (.25 + 1.5 * n * n + heat * .9) * 1.15), 1.); }`,
     });
     // storms anywhere on the ball
     const arcs = Math.round(170 * amount), blasts = Math.round(70 * amount), A = 16, B = 26, ev: number[] = [], th: number[] = [], kind: number[] = [];
@@ -110,9 +110,9 @@ export class Storms {
       vertexShader: `${DEPTH_VERT_PARS} ${STORM} uniform vec3 uRight, uUp; out vec2 vQ; out float vK, vT;
         void main(){ storm(); vec3 p = place(Dir * (1. + S * .12)); vQ = position.xy; vT = T; vK = smoothstep(0., .012, T) * exp(-T * 13.) * smoothstep(-.05, .22, dot(Dir * uToBody, normalize(-p)));
           float size = S * uR * (.55 + 2.2 * T); p += (uRight * position.x + uUp * position.y) * size - normalize(p) * min(size, .5 * length(p)); /* in front of the surface it sits on */ gl_Position = vK < .004 ? vec4(0., 0., -9., 1.) : projectionMatrix * viewMatrix * vec4(p, 1.); ${DEPTH_VERT} }`,
-      fragmentShader: `precision highp float; ${DEPTH_FRAG_PARS} in vec2 vQ; in float vK, vT; out vec4 frag; ${NOISE}
+      fragmentShader: `precision highp float; ${DEPTH_FRAG_PARS} in vec2 vQ; in float vK, vT; out vec4 frag; ${NOISE} ${STAR}
         void main(){ ${DEPTH_FRAG} float r = length(vQ); if (r > 1.) discard; float n = vnoise(vec3(vQ / max(r, .01) * 4., vT * 20.)); float g = pow(1. - r, 2.2) * (.7 + .6 * n) + exp(-r * r * 60.) * 2.;
-          frag = vec4(mix(vec3(1., .45, .12), vec3(1., .95, .85), clamp(g, 0., 1.)) * g * vK * 5.5, 1.); }`,
+          frag = vec4(star(mix(vec3(1., .45, .12), vec3(1., .95, .85), clamp(g, 0., 1.)) * g * vK * 5.5), 1.); }`,
     })));
     this.flash.renderOrder = 7;
   }

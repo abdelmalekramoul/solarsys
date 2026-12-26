@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { AU, DAY, DEG } from '../core/constants.ts';
 import { BODIES, BODY_INDEX, type BodyDef } from './bodies.ts';
+import { LIGHT_YEAR, STARS } from './stars.ts';
 
 /**
  * World axes: X points to the March equinox, Y to ecliptic north, and Z completes the set.
@@ -178,6 +179,12 @@ export class Sky {
   readonly omega = BODIES.map(() => new Vector3());
   readonly parent = parentOf;
   t = NaN;
+  /** The star in the middle, body 0. Everything is measured from it; the planets stay at the Sun. */
+  home = 0;
+
+  /** Place of a star from the one in the middle, metres. */
+  star(k: number, out: Vector3): Vector3 { return out.copy(STARS[k].at).sub(STARS[this.home].at).multiplyScalar(LIGHT_YEAR); }
+  move(k: number) { this.home = k; this.t = NaN; }
 
   /** Turns one world only: a cheap refresh for the many small steps taken close to the ground. */
   turn(i: number, t: number) { orientation(i, t, this.rot[i]); this.t = NaN; }
@@ -189,6 +196,7 @@ export class Sky {
       const p = parentOf[i];
       relativeToParent(i, t, this.pos[i]);
       if (p > 0) this.pos[i].add(this.pos[p]);
+      else if (p === 0 && this.home) this.pos[i].add(this.star(0, rel));
       velocityAt(i, t, this.vel[i]);
       orientation(i, t, this.rot[i]);
       this.omega[i].set(0, 1, 0).applyQuaternion(this.rot[i]).multiplyScalar((BODIES[i].spin[3] * DEG) / DAY);

@@ -1,5 +1,6 @@
 import { clamp, lerp } from '../core/constants.ts';
 import type { BodyDef } from './bodies.ts';
+import { STARS, homeStar } from './stars.ts';
 
 /** The Sun and the gas planets have no ground, so a ship that cannot break may fly on, all the way to the centre. */
 export const isOpen = (b: BodyDef) => b.kind !== 'rock';
@@ -31,7 +32,7 @@ export function insideOf(b: BodyDef, x: number): Depth {
     let i = 1;
     while (i < SUN.length - 1 && SUN[i][0] < x) i++;
     const [x0, t0, p0] = SUN[i - 1], [x1, t1, p1] = SUN[i], k = (x - x0) / (x1 - x0);
-    return { layer, kelvin: lerp(t0, t1, k), bar: Math.exp(lerp(Math.log(p0), Math.log(p1), k)) };
+    return { layer, kelvin: lerp(t0, t1, k) * STARS[homeStar].T / STARS[0].T, bar: Math.exp(lerp(Math.log(p0), Math.log(p1), k)) };
   }
   const [top, core, most] = GAS[b.id] ?? [150, 8000, 1e7], s = x > 1e-6 ? Math.sin(Math.PI * x) / (Math.PI * x) : 1;
   return { layer, kelvin: top + (core - top) * Math.pow(1 - x, 0.55), bar: 1 + most * s * s };

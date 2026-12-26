@@ -131,3 +131,6 @@ export const FULLSCREEN_VERT = /* glsl */ `
 out vec2 vUv;
 void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }
 `;
+
+/** The Sun's fire in the colours of another star: a tint, and for the hottest ones a colour of their own. */
+export const STAR = /* glsl */ `uniform vec3 uTint; uniform vec4 uHot; vec3 star(vec3 c){ return mix(c * uTint, dot(c, vec3(.3, .5, .2)) * uHot.rgb, uHot.a); }`;

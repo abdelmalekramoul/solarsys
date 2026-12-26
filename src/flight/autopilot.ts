@@ -4,20 +4,26 @@ import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
 import { dirFromLatLon, latLonFromDir } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
 import type { Site } from './places.ts';
+import { LIGHT_YEAR, STARS, starRadius } from '../astro/stars.ts';
 import { LEVELS, SHIP_REST, Ship, dayOrbit, isLight, type Commands, type LightMode } from './ship.ts';
 
-/** Something you can point the navigation computer at. */
+/** Something you can point the navigation computer at. Body 0 is a star: number `star` in STARS, the Sun when it is left out. */
 export type Target =
-  | { kind: 'body'; body: number; name: string }
+  | { kind: 'body'; body: number; name: string; star?: number }
   | { kind: 'site'; body: number; name: string; site: Site }
   /** A circle `radius` from the centre: around `axis`, or fixed above one place when there is no axis. */
-  | { kind: 'orbit'; body: number; name: string; radius: number; lat: number; lon: number; axis?: Vector3 }
+  | { kind: 'orbit'; body: number; name: string; radius: number; lat: number; lon: number; axis?: Vector3; star?: number }
   | { kind: 'station'; body: number; name: string };
 
 export type Phase = 'off' | 'climb' | 'turn' | 'travel' | 'approach' | 'descend' | 'land' | 'orbit' | 'brake';
 export const PHASE_TEXT: Record<Phase, string> = {
   off: '', climb: 'Climbing', turn: 'Turning', travel: 'Travelling', approach: 'Approaching', descend: 'Coming down', land: 'Landing', orbit: 'Entering orbit', brake: 'Slowing down',
 };
+
+const starOf = (t: Target) => ((t.kind === 'body' || t.kind === 'orbit') && t.star) || 0;
+/** Whether body i is the world this target belongs to. Body 0 can stand for any star. */
+export const isAt = (ship: Ship, t: Target, i: number) => t.body === i && (i !== 0 || starOf(t) === ship.sky.home);
+export const targetRadius = (t: Target) => (t.body ? BODIES[t.body].radius : starRadius(starOf(t)));
 
 const a = new Vector3(), b = new Vector3(), c = new Vector3(), d = new Vector3();
 
@@ -37,6 +43,7 @@ export class Autopilot {
   /** Direction and distance to a target from the ship. */
   static locate(ship: Ship, t: Target, out: Vector3): number {
     out.copy(ship.sky.pos[t.body]).sub(ship.sky.pos[ship.ref]).sub(ship.pos);
+    if (!t.body && starOf(t) !== ship.sky.home) out.add(ship.sky.star(starOf(t), c));
     if (t.kind === 'orbit') return out.add(Autopilot.gate(ship, t, c)).length();
     if (t.kind === 'station' && ship.mate) return out.copy(ship.mate.pos).sub(ship.pos).length();
     if (t.kind === 'site') out.add(dirFromLatLon(t.site.lat, t.site.lon, c).applyQuaternion(ship.sky.rot[t.body]).multiplyScalar(BODIES[t.body].radius + (t.body === ship.ref ? ship.around.alt - ship.around.agl : 0)));
@@ -52,7 +59,7 @@ export class Autopilot {
     return out.setLength(t.radius);
   }
 
-  /** Which light drive to use: the one that is running, or the fastest. */
+  /** Which light drive to use: the star drive between stars, otherwise the one that is running, or the fastest. */
   private drive: LightMode = 'super';
 
   goTo(t: Target): string | null {
@@ -60,10 +67,10 @@ export class Autopilot {
     if (s.crashed) return null;
     this.goal = t;
     this.here = false;
-    this.drive = isLight(s.mode) ? s.mode : 'super';
+    this.drive = Autopilot.locate(s, t, a) > 0.02 * LIGHT_YEAR ? 'star' : isLight(s.mode) ? s.mode : 'super';
     if (t.kind === 'orbit' && !isOpen(BODIES[t.body]) && t.radius < BODIES[t.body].radius + s.cruiseFloor(BODIES[t.body])) return 'That orbit is too low.';
     const body = BODIES[t.body];
-    if (t.kind === 'body' && t.body === s.ref && !s.landed && s.around.alt < body.radius * 1.2 && !s.light) {
+    if (t.kind === 'body' && isAt(s, t, s.ref) && !s.landed && s.around.alt < body.radius * 1.2 && !s.light) {
       if (s.mode === 'hover' || s.around.alt < s.cruiseFloor(body)) { this.phase = 'climb'; return null; }
       return `You are already at ${t.name}.`;
     }
@@ -103,15 +110,15 @@ export class Autopilot {
     const s = this.ship, far = Autopilot.locate(s, t, out);
     out.divideScalar(far);
     for (let i = 0; i < BODIES.length; i++) {
-      const B = BODIES[i];
+      const B = BODIES[i], own = isAt(s, t, i);
       c.copy(s.sky.pos[i]).sub(s.sky.pos[s.ref]).sub(s.pos);
-      const l = c.length(), safe = B.radius * (i === 0 ? (t.body === 0 ? 1.3 : 2.5) : 1.12) + (i === t.body ? 0 : 30000);
-      if (i === t.body && t.kind === 'body') continue;
-      if (l > far * 1.001 + (i === t.body ? B.radius : 0)) continue;
+      const l = c.length(), safe = B.radius * (i === 0 ? (own ? 1.3 : 2.5) : 1.12) + (own ? 0 : 30000);
+      if (own && t.kind === 'body') continue;
+      if (l > far * 1.001 + (own ? B.radius : 0)) continue;
       c.divideScalar(l);
       const half = l > safe ? Math.asin(safe / l) : Math.PI / 2 + 0.12, off = out.angleTo(c);
       // for a place on this world's near side the straight line is fine
-      if (i === t.body && off < half && far < l) continue;
+      if (own && off < half && far < l) continue;
       if (off < half) {
         const side = d.copy(out).addScaledVector(c, -out.dot(c));
         if (side.lengthSq() < 1e-10) side.set(0, 1, 0).cross(c);
@@ -158,7 +165,7 @@ export class Autopilot {
         if (!s.light) return this.stop('Light drive switched off.');
         const far = this.course(t, a), off = this.point(a, cmd);
         s.level[s.mode] = LEVELS[s.mode].length;
-        const R = BODIES[t.body].radius;
+        const R = targetRadius(t);
         const slow = 6e5 / s.limit; // barely moving while the nose swings round
         s.throttle = off > 0.35 ? slow : off > 0.05 ? 0.2 : 1;
         if (t.kind === 'body' && BODIES[t.body].id === 'saturn' && far < R * 400) {
@@ -167,21 +174,21 @@ export class Autopilot {
           spot.addScaledVector(pole, -spot.dot(pole)).normalize().addScaledVector(pole, sunny * 0.42).normalize().multiplyScalar(R * 3.1);
           const to = spot.add(s.sky.pos[t.body]).sub(s.sky.pos[s.ref]).sub(s.pos), gap = to.length();
           const o = this.point(to.divideScalar(gap), cmd);
-          s.throttle = o > 0.35 ? slow : Math.min(1, Math.max(2000, gap / Ship.REACT) / s.limit);
+          s.throttle = o > 0.35 ? slow : Math.min(1, Math.max(2000, gap / s.react) / s.limit);
           if (gap < R * 0.02) { this.arrive(); s.hold = 'in'; this.stop('Arrived at Saturn. You are in orbit above the rings.'); }
         } else if (t.kind === 'body') {
           const stop = R + Math.max(s.cruiseFloor(BODIES[t.body]) * 1.6, R * (BODIES[t.body].kind === 'star' ? 0.8 : 0.32));
           // glide to the parking height instead of the surface
-          const gap = far - stop, v = Math.max(400, gap / Ship.REACT);
+          const gap = far - stop, v = Math.max(400, gap / s.react);
           s.throttle = Math.min(s.throttle, v / s.limit);
-          if (gap < Math.max(1500, R * 0.004) || s.around.alt + R < stop && s.ref === t.body) {
+          if (gap < Math.max(1500, R * 0.004) || s.around.alt + R < stop && isAt(s, t, s.ref)) {
             this.arrive();
             this.stop(`Arrived at ${t.name}. You are in orbit.`);
           }
         } else if (t.kind === 'orbit') {
           // a fixed place moves with the turning world: move along with it
           if (!t.axis && s.ref === t.body && far < t.radius) s.ride.crossVectors(s.sky.omega[t.body], Autopilot.gate(s, t, c));
-          s.throttle = Math.min(s.throttle, Math.max(300, far / Ship.REACT) / s.limit);
+          s.throttle = Math.min(s.throttle, Math.max(300, far / s.react) / s.limit);
           if (far < Math.max(400, t.radius * 2e-5) && s.ref === t.body) {
             s.setMode('main');
             s.pos.copy(Autopilot.gate(s, t, c));
@@ -192,10 +199,10 @@ export class Autopilot {
         } else if (t.kind === 'station') {
           // ride along with the station and close the gap at a pace that shrinks with it
           const mate = s.mate;
-          if (!mate) { if (s.ref === t.body && s.around.alt < 3e6) return this.stop('The station is out of reach.'); s.throttle = Math.min(s.throttle, Math.max(400, far - 7.5e6) / Ship.REACT / s.limit); break; }
+          if (!mate) { if (s.ref === t.body && s.around.alt < 3e6) return this.stop('The station is out of reach.'); s.throttle = Math.min(s.throttle, Math.max(400, far - 7.5e6) / s.react / s.limit); break; }
           s.ride.copy(mate.vel);
           const gap = far - 420;
-          s.throttle = Math.min(s.throttle, Math.max(12, gap / Ship.REACT) / s.limit);
+          s.throttle = Math.min(s.throttle, Math.max(12, gap / s.react) / s.limit);
           if (gap < 15) { s.setMode('main'); s.vel.copy(mate.vel); this.stop('You are beside the station and moving with it. Dock by hand.'); }
         } else if (s.ref === t.body) {
           // stop above the site
@@ -204,7 +211,7 @@ export class Autopilot {
           const gap = top.length();
           if (gap < Math.max(R * 1.5, floor * 6)) {
             top.divideScalar(gap);
-            const o = this.point(top, cmd), v = Math.max(300, gap / Ship.REACT);
+            const o = this.point(top, cmd), v = Math.max(300, gap / s.react);
             s.throttle = o > 0.5 ? slow : Math.min(1, v / s.limit);
           }
           if (gap < Math.max(2500, floor * 0.12) || (s.around.alt < floor * 1.3 && gap < floor * 1.5)) {
@@ -275,7 +282,8 @@ export class Autopilot {
   }
 }
 
-export const bodyTarget = (id: string): Target => ({ kind: 'body', body: BODY_INDEX[id], name: BODIES[BODY_INDEX[id]].name });
+export const starTarget = (k: number): Target => ({ kind: 'body', body: 0, star: k, name: STARS[k].name });
+export const bodyTarget = (id: string): Target => (id === 'sun' ? starTarget(0) : { kind: 'body', body: BODY_INDEX[id], name: BODIES[BODY_INDEX[id]].name });
 export const siteTarget = (site: Site): Target => ({ kind: 'site', body: BODY_INDEX[site.body], name: site.name, site });
 
 /** Above one place all day long. Where gravity can do it alone that is a point over the equator, as for television satellites. */
@@ -291,5 +299,5 @@ export function movingOrbit(ship: Ship, body: number, height: number, tilt: Tilt
   if (tilt === 'poles') axis = at.clone().cross(pole);
   if (tilt === 'here') { axis = at.clone().cross(ship.ref === body && ship.vel.lengthSq() > 1 ? ship.vel : ship.forward); if (axis.dot(pole) < 0 && ship.around.vSurf < 100) axis.negate(); }
   if (axis.lengthSq() < 1e-6 * at.lengthSq()) axis = pole;
-  return { kind: 'orbit', body, name: `${BODIES[body].name}, orbit`, radius: BODIES[body].radius + height, lat: 0, lon: 0, axis: axis.normalize() };
+  return { kind: 'orbit', body, star: body ? undefined : ship.sky.home, name: `${BODIES[body].name}, orbit`, radius: BODIES[body].radius + height, lat: 0, lon: 0, axis: axis.normalize() };
 }

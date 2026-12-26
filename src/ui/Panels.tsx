@@ -4,7 +4,7 @@ import { distance, duration } from '../core/format.ts';
 import { dateFromSeconds, formatDate, secondsFromDate } from '../core/time.ts';
 import { BODIES } from '../astro/bodies.ts';
 import { SOI } from '../astro/gravity.ts';
-import { bodyTarget, siteTarget, type Target, type Tilt } from '../flight/autopilot.ts';
+import { bodyTarget, isAt, siteTarget, type Target, type Tilt } from '../flight/autopilot.ts';
 import { SITES } from '../flight/places.ts';
 import { dayOrbit } from '../flight/ship.ts';
 import { WARPS, type Game } from '../game/game.ts';
@@ -49,7 +49,7 @@ const Close = ({ g }: { g: Game }) => <button class="small" onClick={() => { g.p
 
 /** Auto orbit: over one fixed place, or moving around the world. */
 export function OrbitPanel({ g }: { g: Game }) {
-  const s = g.ship, T = g.target, [there, setThere] = useState(false), i = there && T ? T.body : s.ref, B = BODIES[i], S = g.settings;
+  const s = g.ship, T = g.target?.kind === 'body' && !g.target.body && !isAt(g.ship, g.target, 0) ? null : g.target, [there, setThere] = useState(false), i = there && T ? T.body : s.ref, B = BODIES[i], S = g.settings;
   const lowest = (B.kind === 'star' ? B.radius * 0.06 : B.kind === 'gas' ? B.air!.top : s.cruiseFloor(B)) * 1.15, highest = Math.min(i ? SOI[i] * 0.5 : 3e11, B.radius * 60), span = Math.log(highest / lowest);
   const [fixed, setFixed] = useState(S.autoOrbit === 'fixed'), [k, setK] = useState(() => clamp(Math.log(Math.max(s.around.alt, lowest) / lowest) / span, 0, 1)), [tilt, setTilt] = useState<Tilt>('here');
   const height = lowest * Math.exp(span * k), r = B.radius + height, day = dayOrbit(i), [lat, lon] = i === s.ref ? g.below() : [0, 0];
@@ -84,7 +84,7 @@ export function ScopeView({ g }: { g: Game }) {
     <aside class="panel scope">
       <header><h2>Telescope</h2><button class="small" onClick={() => g.useScope(false)}>Close <Key a="scope" /></button></header>
       <label class="line">Look at<select value={now} onChange={e => { pick(e.currentTarget.value); letGo(e); }}>
-        <optgroup label="Worlds">{BODIES.map(b => <option value={`body:${b.id}`}>{b.parent && b.parent !== 'sun' ? '  ' : ''}{b.name}</option>)}</optgroup>
+        <optgroup label="Worlds">{BODIES.filter(b => b.id !== 'sun' || !g.ship.sky.home).map(b => <option value={`body:${b.id}`}>{b.parent && b.parent !== 'sun' ? '  ' : ''}{b.name}</option>)}</optgroup>
         <optgroup label="Places"><option value="station:0">Meridian Station</option>{sites.map(x => <option value={`site:${x.id}`}>{x.name}, {BODIES.find(b => b.id === x.body)!.name}</option>)}{T.kind === 'site' && !sites.includes(T.site) && <option value={`site:${T.site.id}`}>{T.name}</option>}</optgroup></select></label>
       <div class="ticks"><Check k="tracking">Auto tracking</Check><Check k="autoFocus">Auto focus</Check><Check k="autoPower">Auto zoom</Check></div>
       <label class="line">Magnified {power(S.power)} times<input type="range" min="0" max="1" step="0.001" value={Math.log(S.want) / Math.log(MOST)} onInput={e => { S.want = Math.exp(+e.currentTarget.value * Math.log(MOST)); S.autoPower = false; }} onChange={letGo} /></label>

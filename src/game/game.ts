@@ -1,10 +1,11 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { C, DEG, clamp, ease, lerp } from '../core/constants.ts';
+import { AU, C, DEG, clamp, ease, lerp } from '../core/constants.ts';
 import { dateFromSeconds, secondsFromDate } from '../core/time.ts';
 import { BODIES, BODY_INDEX } from '../astro/bodies.ts';
 import { Sky, dirFromLatLon, latLonFromDir } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
-import { Autopilot, PHASE_TEXT, bodyTarget, fixedOrbit, movingOrbit, siteTarget, type Target, type Tilt } from '../flight/autopilot.ts';
+import { REACH, STARS, starName } from '../astro/stars.ts';
+import { Autopilot, PHASE_TEXT, bodyTarget, fixedOrbit, isAt, movingOrbit, siteTarget, starTarget, type Target, type Tilt } from '../flight/autopilot.ts';
 import { siteById } from '../flight/places.ts';
 import { LEVELS, SHIP_REST, Ship, isLight, type Commands, type Hold, type LightMode, type Mode } from '../flight/ship.ts';
 import { Rocks } from '../render/rocks.ts';
@@ -26,11 +27,13 @@ export type Screen = 'title' | 'missions' | 'free' | 'settings' | 'controls' | '
 export type View = 'chase' | 'cockpit' | 'nose' | 'scope';
 /** How many times faster than real life time can run. Backwards works the same way. */
 export const WARPS = [1, 2, 5, 10, 50, 100, 1000, 10000, 100000, 1000000];
-/** The five engines, in the order of their number keys. */
-export const ENGINES: Mode[] = ['hover', 'main', 'cruise', 'fast', 'super'];
+/** The six engines, in the order of their number keys. */
+export const ENGINES: Mode[] = ['hover', 'main', 'cruise', 'fast', 'super', 'star'];
 /** Dates the planets' orbits are good for. */
 export const FIRST = secondsFromDate(new Date('1900-01-01T00:00:00Z')), LAST = secondsFromDate(new Date('2100-01-01T00:00:00Z'));
-export const MODE_NAME: Record<Mode, string> = { main: 'Main engines', hover: 'Hover', cruise: 'Light drive', fast: 'Faster light drive', super: 'Super light drive' };
+export const MODE_NAME: Record<Mode, string> = { main: 'Main engines', hover: 'Hover', cruise: 'Light drive', fast: 'Faster light drive', super: 'Super light drive', star: 'Star drive' };
+/** The same on the buttons, where six of them stand side by side. */
+export const MODE_SHORT: Record<Mode, string> = { main: 'Main', hover: 'Hover', cruise: 'Light', fast: 'Faster', super: 'Super', star: 'Star' };
 export const HOLD_NAME: Record<Hold, string> = { steady: 'Steady', prograde: 'Along your path', retrograde: 'Against your path', normal: 'Orbit north', antinormal: 'Orbit south', out: 'Away from the world', in: 'At the world', target: 'At the target', level: 'Level with the horizon', free: 'Free spin' };
 const HOLDS: Hold[] = ['steady', 'level', 'prograde', 'retrograde', 'target', 'out'];
 
@@ -153,6 +156,7 @@ export class Game {
     this.pilot.stop();
     this.target = mission?.steps[0].target ?? null;
     const s = this.ship;
+    s.goHome((start.kind === 'spot' && start.star) || 0);
     let t = start.time ? secondsFromDate(new Date(start.time)) : start.kind === 'spot' && start.at !== undefined ? start.at : secondsFromDate(new Date());
     s.mate = null;
     s.gearDown = start.kind === 'site' || (start.kind === 'spot' && start.how === 'ground');
@@ -210,9 +214,9 @@ export class Game {
   }
 
   /** Jumps to a place without flying there. The date, the mission and the levels stay as they are. */
-  quickGo(body: number, lat: number, lon: number, how: 'ground' | 'air' | 'orbit' | 'inside', depth?: number) {
+  quickGo(body: number, lat: number, lon: number, how: 'ground' | 'air' | 'orbit' | 'inside', depth?: number, star = 0) {
     const { mission, step, elapsed, target } = this, level = { ...this.ship.level };
-    this.begin({ kind: 'spot', body: BODIES[body].id, lat, lon, how, depth, at: this.ship.t }, mission);
+    this.begin({ kind: 'spot', body: BODIES[body].id, star, lat, lon, how, depth, at: this.ship.t }, mission);
     this.step = step; this.elapsed = elapsed; this.target = target; Object.assign(this.ship.level, level);
     this.sound.good();
     this.refresh();
@@ -230,7 +234,7 @@ export class Game {
         ok = g.size < (s.around.alt < 9000 || this.placing === 0 ? 90 : 3000) || waited > 25;
       }
     }
-    const goal = ok && waited > 0.9 && this.world.visuals[s.ref].loaded !== false ? 1 : 0.94 * (1 - Math.exp(-waited / 4));
+    const goal = ok && waited > 0.9 && (!s.ref || this.world.visuals[s.ref].loaded !== false) ? 1 : 0.94 * (1 - Math.exp(-waited / 4));
     this.loading = Math.max(this.loading, Math.min(goal, 0.94));
     if ((ok && waited > 0.9) || waited > 40) {
       if (this.placing === 0) s.park();
@@ -245,6 +249,7 @@ export class Game {
 
   /** The view behind the title screen: the ship low over the Moon, with the Earth rising. */
   private backdrop() {
+    this.ship.goHome(0);
     const s = this.ship, t = secondsFromDate(new Date('2026-10-22T09:00:00Z')), i = BODY_INDEX.earth;
     this.sky.update(t);
     const sun = this.sky.pos[i].clone().normalize().negate(), side = new Vector3(0, 1, 0).cross(sun).normalize();
@@ -276,7 +281,7 @@ export class Game {
       case 'cut': s.throttle = 0; this.pilotOff(); if (s.mode === 'main' && this.input.held('cut')) this.sound.click(); break;
       case 'hover': this.engine(s.mode === 'hover' ? 'main' : 'hover'); break;
       case 'cruise': this.engine(!s.light ? this.lastLight : s.around.inside < 1 ? 'hover' : 'main'); break;
-      case 'engine1': case 'engine2': case 'engine3': case 'engine4': case 'engine5': this.engine(ENGINES[+x[6] - 1]); break;
+      case 'engine1': case 'engine2': case 'engine3': case 'engine4': case 'engine5': case 'engine6': this.engine(ENGINES[+x[6] - 1]); break;
       case 'scope': this.useScope(this.view !== 'scope'); break;
       case 'orbit': this.panel = this.panel === 'orbit' ? null : 'orbit'; this.sound.click(); break;
       case 'pauseTime': this.frozen = !this.frozen; this.sound.click(); break;
@@ -306,8 +311,8 @@ export class Game {
     if (no) { this.say(no, 'warn'); this.sound.bad(); this.refresh(); return; }
     this.sound.click();
     if (isLight(m)) this.lastLight = m;
-    const top = m === 'cruise' ? 10 : m === 'fast' ? 100 : 1000, go = `Raise the level and hold ${label('faster')}.`;
-    this.say(isLight(m) ? `${MODE_NAME[m]}: up to ${top} times the speed of light. ${go}` : m === 'hover' ? 'Hover: the computer holds you up.' : isLight(was) && !inside ? `Light drive off. You are in orbit around ${s.body.name}.` : 'Main engines: you fly by momentum now.');
+    const top = m === 'cruise' ? '10' : m === 'fast' ? '100' : m === 'super' ? '1000' : '10 million', go = `Raise the level and hold ${label('faster')}.`;
+    this.say(isLight(m) ? `${MODE_NAME[m]}: up to ${top} times the speed of light. ${go}` : m === 'hover' ? 'Hover: the computer holds you up.' : isLight(was) && this.deep ? 'Light drive off. You are in open space between the stars.' : isLight(was) && !inside ? `Light drive off. You are in orbit around ${s.ref ? s.body.name : starName()}.` : 'Main engines: you fly by momentum now.');
     this.refresh();
   }
 
@@ -318,7 +323,8 @@ export class Game {
     this.sound.click();
     if (!on) { this.view = 'chase'; this.world.gaze = this.world.home = null; this.refresh(); return; }
     this.view = 'scope';
-    const T = t ?? this.scope.target ?? this.target;
+    let T = t ?? this.scope.target ?? this.target;
+    if (T && !T.body && !isAt(this.ship, T, 0)) T = null; // the next star is too small even for this telescope
     if (T) this.scope.point(T);
     else { // the largest world in the sky that nothing hides
       const s = this.ship, list = BODIES.map((b, i) => ({ b, k: b.radius / this.reach(bodyTarget(b.id)), i })).filter(x => x.i && x.i !== s.ref).sort((p, q) => q.k - p.k);
@@ -355,16 +361,20 @@ export class Game {
     this.target = t;
     this.warp = 0; this.frozen = false;
     const [lat, lon] = this.ship.ref === t.body ? this.below() : [0, 0];
-    const no = this.pilot.goTo(auto === 'fixed' && t.kind === 'body' ? fixedOrbit(t.body, lat, lon) : t);
+    const no = this.pilot.goTo(auto === 'fixed' && t.kind === 'body' && t.body ? fixedOrbit(t.body, lat, lon) : t);
     if (no) { this.say(no, 'warn'); this.sound.bad(); } else { this.say(`Autopilot: flying to ${t.name}.`); this.sound.good(); }
     this.refresh();
   }
   /** Everything worth pointing at, nearest first. */
   nearby(): Target[] {
+    const near = (l: Target[]) => l.map(t => ({ t, d: this.reach(t) })).sort((x, y) => x.d - y.d).slice(0, 12).map(x => x.t);
+    if (this.deep) return near(STARS.map((_, k) => starTarget(k)).filter(t => !isAt(this.ship, t, 0) || this.ship.pos.length() > 1000 * AU));
     const l: Target[] = BODIES.map(x => bodyTarget(x.id));
     if (this.ship.ref === EARTH) l.push({ kind: 'station', body: EARTH, name: 'Meridian Station' });
-    return l.filter(t => t.body !== this.ship.ref || t.kind === 'station').map(t => ({ t, d: this.reach(t) })).sort((x, y) => x.d - y.d).slice(0, 12).map(x => x.t);
+    return near(l.filter(t => t.body !== this.ship.ref || t.kind === 'station'));
   }
+  /** Out between the stars, or at a star that has no planets here. */
+  get deep() { return !this.ship.ref && (this.ship.sky.home !== 0 || this.ship.pos.length() > 1000 * AU); }
   reach(t: Target): number {
     if (t.kind === 'station') return this.toStation(a).length();
     return Autopilot.locate(this.ship, t, a);
@@ -463,7 +473,9 @@ export class Game {
       if (e.type === 'touchdown') { this.sound.thump(e.value / 6); if (e.value > 9 && !s.invincible) this.say(`Hard landing: ${e.value.toFixed(1)} m/s.`, 'warn'); }
       if (e.type === 'scrape') this.sound.thump(0.6);
       if (e.type === 'mode' && e.value === 1) { this.say(`Light drive off: too close to ${s.body.name}. You are in orbit.`, 'warn'); this.pilot.stop(); }
-      if (e.type === 'enter') this.say(e.value ? (s.ref ? `Entering ${s.body.name}. There is no ground: you can fly on to the core.` : 'Entering the Sun. Your ship cannot burn: you can fly on to the core.') : `You are back outside ${s.ref ? s.body.name : 'the Sun'}.`, 'good');
+      if (e.type === 'enter') this.say(e.value ? (s.ref ? `Entering ${s.body.name}. There is no ground: you can fly on to the core.` : `Entering ${starName()}. Your ship cannot burn: you can fly on to the core.`) : `You are back outside ${s.ref ? s.body.name : starName()}.`, 'good');
+      if (e.type === 'star') this.say(`The nearest star is now ${starName()}.`);
+      if (e.type === 'edge') { this.pilotOff(); this.say(`This is as far as the ship can go: ${REACH} light-years from the Sun.`, 'warn'); }
       if (e.type === 'adrift') this.say('Auto orbit off. You have control.');
       if (e.type === 'heat' && this.now - this.warned > 1.2) { this.warned = this.now; this.sound.alarm(); this.say('The hull is burning. Turn the belly towards the flow.', 'warn'); }
       if (e.type === 'crash') { this.blast = 1; this.sound.boom(); this.lostAt = this.now + 2.6; this.pilot.stop(); this.warp = 0; }
@@ -544,7 +556,7 @@ export class Game {
     const W = this.world, s = this.ship, w = innerWidth, h = innerHeight, A = s.around, rel = new Vector3().copy(s.pos).add(s.sky.pos[s.ref]).sub(s.sky.pos[this.cam.ref]).sub(this.cam.pos), scope = this.view === 'scope';
     W.resize(w, h);
     // aberration follows real formulas below light speed; beyond it the picture just keeps narrowing
-    const beta = s.light && !scope ? Math.tanh((s.cruiseSpeed / C) * 0.8) * 0.93 : 0;
+    const beta = s.light && !scope ? Math.tanh((s.cruiseSpeed / C) * 0.8) * (s.mode === 'star' ? 0.6 : 0.93) : 0;
     W.beta.copy(s.forward).multiplyScalar(beta);
     W.place(s.sky, this.cam);
     const gone = !!s.crashed, inside = this.view !== 'chase';

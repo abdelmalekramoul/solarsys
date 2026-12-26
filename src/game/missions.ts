@@ -11,8 +11,8 @@ export type Start = { time?: string; sun?: number } & (
   | { kind: 'site'; site: string; heading?: number }
   | { kind: 'orbit'; body: string; alt: number; lat?: number; lon?: number; heading?: number }
   | { kind: 'air'; site: string; alt: number; away: number; speed: number; heading: number; climb?: number; mode?: 'hover' | 'main' }
-  /** Any place on any world: on the ground, in the air above it, in orbit, or `depth` of the way to the centre. */
-  | { kind: 'spot'; body: string; lat: number; lon: number; how: 'ground' | 'air' | 'orbit' | 'inside'; depth?: number; at?: number }
+  /** Any place on any world: on the ground, in the air above it, in orbit, or `depth` of the way to the centre. `star` says which star the body 'sun' is. */
+  | { kind: 'spot'; body: string; star?: number; lat: number; lon: number; how: 'ground' | 'air' | 'orbit' | 'inside'; depth?: number; at?: number }
   | { kind: 'station'; away: number });
 
 export interface Step { text: string; hint?: string; keys?: (Action | '−' | '+')[]; target?: Target; done: (g: Game) => boolean }

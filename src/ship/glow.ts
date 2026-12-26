@@ -97,7 +97,7 @@ export class Glow {
       this.q.setFromAxisAngle(this.s.set(1, 0, 0), f.main ? 0 : Math.PI / 2);
       f.mesh.matrixWorld.copy(ship).multiply(this.m.compose(f.at, this.q, this.s.set(f.r, f.r, long)));
       mat.uniforms.uP.value.set((0.25 + k) * (f.main ? 1 : 0.55), vac, f.at.x * 3 + f.at.z, long / f.r);
-      if (o.cruise) mat.uniforms.uC.value.set(...(o.drive === 'super' ? [1, 0.35, 0.8] : o.drive === 'fast' ? [0.6, 0.4, 1] : [0.25, 0.75, 1]) as [number, number, number]); else mat.uniforms.uC.value.set(0.3, 0.5, 1);
+      if (o.cruise) mat.uniforms.uC.value.set(...(o.drive === 'star' ? [0.45, 1, 0.75] : o.drive === 'super' ? [1, 0.35, 0.8] : o.drive === 'fast' ? [0.6, 0.4, 1] : [0.25, 0.75, 1]) as [number, number, number]); else mat.uniforms.uC.value.set(0.3, 0.5, 1);
     }
     const pm = this.plasma.material as ShaderMaterial;
     this.plasma.visible = o.heat > 0.01 && o.own;

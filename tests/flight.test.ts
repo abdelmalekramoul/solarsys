@@ -5,7 +5,8 @@ import { secondsFromDate } from '../src/core/time.ts';
 import { BODIES, BODY_INDEX } from '../src/astro/bodies.ts';
 import { dirFromLatLon, latLonFromDir } from '../src/astro/ephemeris.ts';
 import { orbitFrom } from '../src/astro/orbit.ts';
-import { Autopilot, bodyTarget, fixedOrbit, movingOrbit, siteTarget } from '../src/flight/autopilot.ts';
+import { LIGHT_YEAR, REACH, STARS } from '../src/astro/stars.ts';
+import { Autopilot, bodyTarget, fixedOrbit, movingOrbit, siteTarget, starTarget } from '../src/flight/autopilot.ts';
 import { siteById } from '../src/flight/places.ts';
 import { LEVELS, SHIP_REST, Ship, dayOrbit, type Commands } from '../src/flight/ship.ts';
 import { gravity } from '../src/astro/gravity.ts';
@@ -133,7 +134,7 @@ test('the autopilot reaches Saturn and enters a round orbit', () => {
   console.log(`# Saturn in ${sec} s`);
 });
 
-test('the three light drives reach 10, 100 and 1000 times the speed of light', () => {
+test('the first three light drives reach 10, 100 and 1000 times the speed of light', () => {
   for (const [m, top] of [['cruise', 10], ['fast', 100], ['super', 1000]] as const) {
     const s = at('moon', 0, 0, 2e8);
     // straight up out of the plane of the planets, where nothing slows the drive down
@@ -154,6 +155,32 @@ test('the super light drive takes the autopilot to Neptune in under two minutes'
   for (; sec < 400 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
   assert.ok(s.body.id === 'neptune' && s.keep && sec < 120, `${s.body.id} after ${sec} s: ${ap.message}`);
   console.log(`# Neptune in ${sec} s`);
+});
+
+test('the star drive takes the autopilot to Alpha Centauri and home again', () => {
+  const s = at('earth', 0, 0, 420e3, 7660), ap = new Autopilot(s), k = STARS.findIndex(x => x.name === 'Alpha Centauri A');
+  assert.ok(Math.abs(STARS[k].at.length() - 4.344) < 0.03 && STARS.length === 190);
+  s.invincible = true; // it parks close enough to feel the heat
+  assert.equal(ap.goTo(starTarget(k)), null);
+  let sec = 0;
+  for (; sec < 300 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+  assert.ok(sec < 95 && s.sky.home === k && s.ref === 0 && s.body.name === 'Alpha Centauri A' && s.mode === 'main', `${ap.message} at ${s.body.name} after ${sec} s`);
+  assert.ok(Math.abs(s.pos.length() / BODIES[0].radius - 1.8) < 0.1, 'close to the star');
+  assert.ok(Math.abs(s.sky.pos[BODY_INDEX.earth].distanceTo(s.pos) / LIGHT_YEAR - 4.344) < 0.03, 'the Earth is 4.3 light-years away');
+  assert.equal(ap.goTo(bodyTarget('earth')), null);
+  for (sec = 0; sec < 300 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
+  assert.ok(sec < 95 && s.sky.home === 0 && s.body.id === 'earth' && BODIES[0].name === 'Sun' && BODIES[0].radius === 6.957e8, `${ap.message} at ${s.body.name} after ${sec} s`);
+});
+
+test('the ship cannot go further than 31 light-years from the Sun', () => {
+  const s = at('earth', 0, 0, 420e3, 7660);
+  s.quat.setFromUnitVectors(new Vector3(0, 0, -1), s.pos.clone().normalize());
+  assert.equal(s.setMode('star'), null);
+  s.setLevel(10); s.throttle = 1;
+  let told = false;
+  for (let i = 0; i < 240 * 30; i++) { s.step(1 / 30, 1, idle()); told ||= s.events.some(e => e.type === 'edge'); }
+  assert.ok(told && Math.abs(s.place(new Vector3()).length() - REACH) < 0.1, `${s.place(new Vector3()).length()}`);
+  s.goHome(0);
 });
 
 test('a ship that cannot break flies through the core of the Sun and of every gas planet and comes out again', () => {

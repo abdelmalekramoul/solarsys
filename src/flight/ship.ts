@@ -1,14 +1,15 @@
 import { Quaternion, Vector3 } from 'three';
-import { C, G0, clamp, ease } from '../core/constants.ts';
+import { AU, C, G0, clamp, ease } from '../core/constants.ts';
 import { BODIES, type BodyDef } from '../astro/bodies.ts';
 import { Sky } from '../astro/ephemeris.ts';
 import { SOI, dominantBody, gravity } from '../astro/gravity.ts';
 import { insideOf, isOpen, type Depth } from '../astro/inside.ts';
+import { LIGHT_YEAR, REACH, STARS, becomeStar, starName } from '../astro/stars.ts';
 
-/** Two ways to fly close to a world, and three light drives. */
-export type Mode = 'main' | 'hover' | 'cruise' | 'fast' | 'super';
-export type LightMode = 'cruise' | 'fast' | 'super';
-export const isLight = (m: Mode): m is LightMode => m === 'cruise' || m === 'fast' || m === 'super';
+/** Two ways to fly close to a world, and four light drives. */
+export type LightMode = 'cruise' | 'fast' | 'super' | 'star';
+export type Mode = 'main' | 'hover' | LightMode;
+export const isLight = (m: Mode): m is LightMode => m !== 'main' && m !== 'hover';
 export type Hold = 'steady' | 'prograde' | 'retrograde' | 'normal' | 'antinormal' | 'out' | 'in' | 'target' | 'level' | 'free';
 
 /** What the pilot (or the autopilot) is asking for this moment, -1 to 1. Nose up, turn right, roll right, up, right are positive. */
@@ -21,8 +22,11 @@ export const LEVELS: Record<Mode, number[]> = {
   cruise: Array.from({ length: 20 }, (_, i) => 1e4 * Math.pow((10 * C) / 1e4, i / 19)), // m/s, up to ten times light speed
   fast: Array.from({ length: 10 }, (_, i) => (i + 1) * 10 * C), // 10 to 100 times light speed
   super: Array.from({ length: 10 }, (_, i) => (i + 1) * 100 * C), // 100 to 1000 times light speed
+  star: Array.from({ length: 10 }, (_, i) => 1e4 * C * Math.pow(1000, i / 9)), // up to ten million times: a minute to the nearest stars
 };
 export const BOOST = 1.5;
+/** What limits the drive when the ship is as far from the Sun as it can go. */
+export const EDGE = 'the edge of your range';
 
 export const SHIP = {
   name: 'Petrel', mass: 62000, length: 27,
@@ -66,7 +70,7 @@ export class Ship {
   t = 0;
 
   mode: Mode = 'main';
-  level: Record<Mode, number> = { main: 4, hover: 3, cruise: 8, fast: 3, super: 3 };
+  level: Record<Mode, number> = { main: 4, hover: 3, cruise: 8, fast: 3, super: 3, star: 5 };
   hold: Hold = 'steady';
   throttle = 0;
   gearDown = true;
@@ -101,7 +105,7 @@ export class Ship {
   /** The light drive can ride along with a moving target. */
   readonly ride = new Vector3();
   invincible = false;
-  events: { type: 'touchdown' | 'scrape' | 'crash' | 'mode' | 'heat' | 'liftoff' | 'enter' | 'adrift'; value: number }[] = [];
+  events: { type: 'touchdown' | 'scrape' | 'crash' | 'mode' | 'heat' | 'liftoff' | 'enter' | 'adrift' | 'star' | 'edge'; value: number }[] = [];
 
   readonly sky = new Sky();
   private ground: GroundFn;
@@ -120,6 +124,8 @@ export class Ship {
 
   /** Places the ship and measures everything afresh. */
   teleport(ref: number, pos: Vector3, vel: Vector3, quat: Quaternion, t: number) {
+    if (ref) this.goHome(0); // the planets belong to the Sun
+    this.atEdge = false;
     this.ref = ref; this.pos.copy(pos); this.vel.copy(vel); this.quat.copy(quat); this.omega.set(0, 0, 0); this.t = t;
     this.throttle = 0; this.landed = false; this.crashed = null; this.hullHealth = 100; this.skin = 280; this.heat = 0; this.cruiseSpeed = 0; this.still = 0;
     this.mode = 'main'; this.hold = 'steady'; this.keep = null; this.carried.identity(); this.events.length = 0;
@@ -232,7 +238,7 @@ export class Ship {
       }
     }
     this.sky.update(this.t);
-    if (!this.keep && !this.landed) this.changeRef();
+    if (!this.keep && !this.landed) { this.changeRef(); this.changeStar(); }
     this.measure();
     if ((wasInside < 1) !== (this.around.inside < 1)) this.events.push({ type: 'enter', value: this.around.inside < 1 ? 1 : 0 });
     this.warm(Math.abs(dt));
@@ -291,6 +297,26 @@ export class Ship {
 
   /** True when only gravity acts, so time can run fast. */
   quiet(cmd: Commands) { return this.throttle === 0 && !cmd.lift && !cmd.side && !cmd.boost && this.mode === 'main' && this.around.density < 1e-10 && this.around.agl > 4000; }
+
+  /** Changes the star in the middle without moving anything else. */
+  goHome(star: number) { if (star !== this.sky.home) { this.sky.move(star); this.skyB.move(star); this.mid.move(star); becomeStar(star); } }
+  /** Distance at which the Sun would look as bright as this star does. */
+  get sunAway() { return v4.copy(this.pos).add(this.sky.pos[this.ref]).length() / Math.sqrt(STARS[this.sky.home].L); }
+  /** Place of the ship in light-years from the Sun. */
+  place(out: Vector3) { return out.copy(this.pos).add(this.sky.pos[this.ref]).divideScalar(LIGHT_YEAR).add(STARS[this.sky.home].at); }
+
+  /** Between the stars: measure from the nearest one. */
+  private changeStar() {
+    if (this.ref || this.pos.length() < 5 * AU) return;
+    const p = this.place(v1), was = this.sky.home;
+    let best = was, gap = (this.pos.length() / LIGHT_YEAR) * 0.8;
+    STARS.forEach((s, k) => { const d = s.at.distanceTo(p); if (d < gap) { gap = d; best = k; } });
+    if (best === was) return;
+    this.pos.sub(this.sky.star(best, v2));
+    this.goHome(best);
+    this.sky.update(this.t);
+    this.events.push({ type: 'star', value: best });
+  }
 
   private changeRef() {
     const p = v1.copy(this.pos).add(this.sky.pos[this.ref]);
@@ -565,7 +591,8 @@ export class Ship {
   // ---- light drive ---------------------------------------------------------------------------
 
   /** Seconds the drive keeps between the ship and any world ahead. */
-  static readonly REACT = 2.6;
+  get react() { return this.mode === 'star' ? 1.4 : 2.6; }
+  private atEdge = false;
   private cruise(real: number, warp: number, cmd: Commands) {
     this.turn(real, cmd);
     const n = Math.max(1, Math.ceil(warp)), dt = (real * warp) / n;
@@ -578,10 +605,22 @@ export class Ship {
       const here = v2.copy(this.pos).add(this.sky.pos[this.ref]);
       for (let j = 0; j < BODIES.length; j++) {
         const b = BODIES[j], d = v3.copy(here).sub(this.sky.pos[j]), l = d.length(), gap = l - b.radius;
-        const away = d.dot(nose) / Math.max(l, 1), react = Ship.REACT * (away > 0 ? 1 - 0.72 * away : 1); // 1 = straight away
+        const away = d.dot(nose) / Math.max(l, 1), react = this.react * (away > 0 ? 1 - 0.72 * away : 1); // 1 = straight away
         // worlds without ground can be entered: a steady pace through them, slower next to the very centre
         const cap = isOpen(b) ? Math.max(gap / react, Math.min(b.radius * 0.06, Math.max(b.radius * 0.002, l / react))) : Math.max(1500, gap / react);
         if (cap < limit) { limit = cap; this.limitedBy = b.name; }
+      }
+      // the ship cannot leave the neighbourhood of the Sun
+      const far = this.place(v4), fromSun = far.length(), was = this.atEdge;
+      this.atEdge = false;
+      if (fromSun > REACH - 6) {
+        const out = far.dot(nose) / fromSun, left = (REACH - fromSun) * LIGHT_YEAR;
+        if (out > 0.02) {
+          const cap = Math.max(0, left / this.react / out);
+          if (cap < limit) { limit = cap; this.limitedBy = EDGE; }
+          this.atEdge = left < 0.05 * LIGHT_YEAR;
+          if (this.atEdge && !was) this.events.push({ type: 'edge', value: 0 });
+        }
       }
       const want = this.limit * kick, aim = Math.max(1, Math.min(want, limit * (cmd.boost ? BOOST : 1)));
       if (want <= limit) this.limitedBy = null;
@@ -618,11 +657,11 @@ export class Ship {
     this.heat = a.density > 0 ? 1.74e-4 * Math.sqrt(a.density / 0.9) * v * v * v : 0;
     if (a.depth) { // deep inside a world everything ends up as hot as its surroundings
       this.skin += (a.depth.kelvin - this.skin) * ease(0.5, Math.min(dt, 5));
-      if (!this.invincible && (this.body.kind === 'star' || a.depth.bar > 50)) this.crash(this.body.kind === 'star' ? 'The ship evaporated in the Sun.' : `${this.body.name}'s air crushed the ship. There is no ground here to land on.`);
+      if (!this.invincible && (this.body.kind === 'star' || a.depth.bar > 50)) this.crash(this.body.kind === 'star' ? `The ship evaporated in ${starName()}.` : `${this.body.name}'s air crushed the ship. There is no ground here to land on.`);
       return;
     }
     this.skin = Math.min(this.skin, 3000);
-    const d = v1.copy(this.pos).add(this.sky.pos[this.ref]).length(), sun = (3.828e26 / (4 * Math.PI * d * d)) * 0.09;
+    const d = Math.max(this.sunAway, 1e6), sun = (3.828e26 / (4 * Math.PI * d * d)) * 0.09;
     const goal = Math.pow((this.heat + sun + 90) / (0.85 * 5.67e-8), 0.25);
     this.skin += (goal - this.skin) * ease(goal > this.skin ? 0.5 : 0.12, Math.min(dt, 5));
     // the dark belly is a heat shield; the white top is not

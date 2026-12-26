@@ -4,11 +4,12 @@ import { C, DEG, clamp } from '../core/constants.ts';
 import { distance, duration, latLon, speed } from '../core/format.ts';
 import { orbitFrom } from '../astro/orbit.ts';
 import { latLonFromDir } from '../astro/ephemeris.ts';
-import { BODIES } from '../astro/bodies.ts';
-import { ENGINES, HOLD_NAME, LEVELS, MODE_NAME, type Game } from '../game/game.ts';
+import { starName } from '../astro/stars.ts';
+import { targetRadius } from '../flight/autopilot.ts';
+import { ENGINES, HOLD_NAME, LEVELS, MODE_NAME, MODE_SHORT, type Game } from '../game/game.ts';
 import { label, type Action } from '../game/input.ts';
 import { isOpen } from '../astro/inside.ts';
-import type { Mode } from '../flight/ship.ts';
+import { EDGE, type Mode } from '../flight/ship.ts';
 import { Clock, OrbitPanel, ScopeView, TimePanel } from './Panels.tsx';
 import { Vector3 } from 'three';
 
@@ -38,7 +39,7 @@ export function Hud({ g }: { g: Game }) {
   const o = orbital && !D && s.body.kind !== 'star' ? orbitFrom(s.pos, s.vel, s.body.gm, p.set(0, 1, 0).applyQuaternion(s.sky.rot[s.ref])) : null;
   const height = s.groundKnown && A.agl < 20000 ? Math.max(0, A.agl - 3.03) : A.alt, fresh = g.messages.filter(m => g.now - m.at < 5.5), [lat, lon] = latLonFromDir(s.toBody(s.pos, p));
   const top = LEVELS[s.mode].length, lv = s.level[s.mode], th = clamp(s.throttle, 0, 1), step = M?.steps[g.step];
-  const far = T ? g.reach(T) - (T.kind === 'body' ? BODIES[T.body].radius : 0) : 0, eta = T && v > 1 ? far / v : Infinity;
+  const far = T ? g.reach(T) - (T.kind === 'body' ? targetRadius(T) : 0) : 0, eta = T && v > 1 ? far / v : Infinity;
   if (scope) return <div class="hud scoped"><ScopeView g={g} /><Clock g={g} />{g.panel === 'time' && <TimePanel g={g} />}<div class="says" aria-live="polite">{fresh.map(m => <p class={m.kind} key={m.at + m.text}>{m.text}</p>)}</div></div>;
   const inside = g.view === 'cockpit', pitch = Math.asin(clamp(s.forward.dot(A.up), -1, 1)) / DEG;
   return <div class={`hud${inside ? ' inside' : ''}`}>
@@ -54,7 +55,7 @@ export function Hud({ g }: { g: Game }) {
       <small>{s.fx.boost ? 'Boost 150%' : `Throttle ${Math.round(th * 100)}%`}{!cruise && !s.landed && A.alt < 400e3 && s.body.kind !== 'star' ? `, nose ${Math.abs(Math.round(pitch))}° ${pitch < -0.5 ? 'down' : 'up'}` : ''}</small>
     </section>}
     {!inside && <section class="height">
-      <b>{distance(D ? -height : height)}</b><small>{s.landed ? 'on the ground' : s.groundKnown && A.agl < 20000 ? 'above the ground' : D ? (s.body.kind === 'gas' ? 'below the clouds' : 'below the surface') : s.body.kind === 'star' && A.alt > s.body.radius ? 'from the Sun' : 'above ' + (s.body.kind === 'star' ? 'the Sun' : s.body.name)}</small>
+      <b>{distance(D ? -height : height)}</b><small>{s.landed ? 'on the ground' : s.groundKnown && A.agl < 20000 ? 'above the ground' : D ? (s.body.kind === 'gas' ? 'below the clouds' : 'below the surface') : s.body.kind === 'star' && A.alt > s.body.radius ? `from ${starName()}` : 'above ' + (s.body.kind === 'star' ? starName() : s.body.name)}</small>
       {!cruise && !s.landed && <small class={A.climb < -25 && A.agl < 2500 ? 'bad' : ''}>{A.climb >= 0 ? 'Climbing' : 'Falling'} {speed(Math.abs(A.climb))}</small>}
       {o && <small>{o.escaping ? 'Leaving for good' : `Path: ${o.rp < s.body.radius ? 'meets the ground' : distance(o.rp - s.body.radius)} to ${distance(o.ra - s.body.radius)}`}</small>}
       {!D && (s.skin > 700 || s.heat > 5e4) && <small class={s.skin > 1700 ? 'bad' : 'warn'}>Hull {Math.round(s.skin - 273)} °C</small>}
@@ -64,9 +65,9 @@ export function Hud({ g }: { g: Game }) {
     <section class="modes">
       <div class="level"><button onClick={() => g.act('levelDown')} aria-label="Lower level">−</button><span>Level <b>{lv}</b> of {top}<small>up to {limitText(s.mode, LEVELS[s.mode][lv - 1])}</small></span><button onClick={() => g.act('levelUp')} aria-label="Higher level">+</button></div>
       <div class="pick">
-        {ENGINES.map((m, i) => <button class={s.mode === m ? 'on' : ''} onClick={() => g.engine(m)}>{MODE_NAME[m]}<Key a={String(i + 1)} /></button>)}
+        {ENGINES.map((m, i) => <button class={s.mode === m ? 'on' : ''} title={MODE_NAME[m]} onClick={() => g.engine(m)}>{MODE_SHORT[m]}<Key a={String(i + 1)} /></button>)}
       </div>
-      <p>{[s.keep ? `Auto orbit, ${s.keep.fixed ? 'fixed above one place' : 'moving'}` : '', g.pilot.on ? `Autopilot: ${g.pilotText.toLowerCase()}` : s.hold !== 'steady' && s.mode === 'main' ? `Nose ${HOLD_NAME[s.hold].toLowerCase()}` : '', cruise && s.limitedBy ? `slowed down near ${s.limitedBy}` : '', s.gearDown ? 'wheels down' : ''].filter(Boolean).join(' · ')}</p>
+      <p>{[s.keep ? `Auto orbit, ${s.keep.fixed ? 'fixed above one place' : 'moving'}` : '', g.pilot.on ? `Autopilot: ${g.pilotText.toLowerCase()}` : s.hold !== 'steady' && s.mode === 'main' ? `Nose ${HOLD_NAME[s.hold].toLowerCase()}` : '', cruise && s.limitedBy ? (s.limitedBy === EDGE ? `at ${EDGE}` : `slowed down near ${s.limitedBy}`) : '', s.gearDown ? 'wheels down' : ''].filter(Boolean).join(' · ')}</p>
     </section>
     <Clock g={g} />
     {g.panel === 'time' && <TimePanel g={g} />}{g.panel === 'orbit' && <OrbitPanel g={g} />}

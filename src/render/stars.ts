@@ -1,12 +1,26 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, GLSL3, LineBasicMaterial, LineSegments, Matrix3, Matrix4, Mesh, Object3D, Points, ShaderMaterial, Vector3 } from 'three';
-import { DEG } from '../core/constants.ts';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, GLSL3, LineBasicMaterial, LineSegments, Object3D, Points, Quaternion, ShaderMaterial, Sphere, Vector3 } from 'three';
+import { DEG, clamp } from '../core/constants.ts';
 import { BODIES } from '../astro/bodies.ts';
-import { fromEquatorial } from '../astro/ephemeris.ts';
-import { ASSETS, loadInto, mapTexture } from './textures.ts';
+import { fromEquatorial, type Sky } from '../astro/ephemeris.ts';
+import { LIGHT_YEAR, STARS, starTint } from '../astro/stars.ts';
+import { ASSETS } from './textures.ts';
 
-/** Moving very fast squeezes the sky forwards and shifts its colours. Both are real effects. */
-const ABERRATION = /* glsl */ `
+/**
+ * Every star is one point. It is drawn from where the ship is, so near stars shift and grow brighter on the way.
+ * GALAXY: a star of the galaxy, eight bytes. PLACE: a star of our night sky with its measured distance. Neither: a direction and a brightness.
+ */
+const VERTEX = /* glsl */ `
+#ifdef GALAXY
+in vec2 aDir; in vec4 aData; // direction folded onto a square; distance, temperature, dust in front of it, light
+#define SMALL 2.6
+#else
+in vec4 light;
+#define SMALL 1.7
+#endif
+uniform float uPixel, uGain; uniform vec3 uShip; // light-years from the Sun
 uniform vec3 uBeta; // velocity as a share of light speed
+out vec3 vC;
+// Moving very fast squeezes the sky forwards and shifts its colours. Both are real effects.
 vec3 aberrate(vec3 n, out float doppler){
   float b = length(uBeta);
   if (b < 1e-4) { doppler = 1.; return n; }
@@ -14,7 +28,31 @@ vec3 aberrate(vec3 n, out float doppler){
   doppler = g * (1. + b * c);
   return normalize((n + d * ((g - 1.) * c + g * b)) / doppler);
 }
-`;
+void main(){
+  vec3 c, n; float f;
+#if defined(GALAXY)
+  n = vec3(aDir, 1. - abs(aDir.x) - abs(aDir.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x < 0. ? -1. : 1., n.y < 0. ? -1. : 1.);
+  float far = 32. * exp2(17. * aData.x), x = log(.43313 * pow(10., aData.y)); vec3 to = normalize(n) * far - uShip; float now = max(length(to), 8.); n = to / now;
+  c = exp(vec3(.0988, -.0282, -.0687) + x * (vec3(-.6258, .1025, .9735) + x * (vec3(.1789, -.2182, -.9178) + x * (vec3(-.0015, .0872, .6535) - x * vec3(0., 0., .1954))))) * exp(aData.z * 6. * vec3(.12, 0., -.18));
+  uint h = uint(gl_VertexID) * 747796405u + 2891336453u; h = ((h >> ((h >> 28) + 4u)) ^ h) * 277803737u; // like real stars: many faint ones, a few bright ones
+  f = exp2(aData.w * 12. - 6.) * pow(far / now, 1.72) * .254 / (float(h >> 8) / 16777216. + .02);
+#elif defined(PLACE)
+  vec3 to = position - uShip; float now = max(length(to), 1.); n = to / now; c = light.rgb; f = light.w * pow(now, -1.72);
+#else
+  n = position; c = light.rgb; f = light.w;
+#endif
+  float dop; n = aberrate(normalize(n), dop); vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * n, 1.); p.z = p.w * .5; gl_Position = p;
+  f *= uGain * min(dop * sqrt(dop), 4.); float s = clamp(SMALL + 1.5 * log2(1. + f * 2.2), SMALL, 9.), px = s * uPixel * 1.5; gl_PointSize = max(px, 2.); f *= min(1., px * px / 4.); // a dot smaller than two pixels becomes fainter instead
+  float sh = clamp((dop - 1.) * .3, -.45, .45); vC = c * vec3(1. - sh, 1., 1. + sh) * f / (s * s) * 7.;
+}`;
+
+/** The galaxy file: 6 faces of a cube around the Sun with 4 x 4 cells each, so that only the stars in view are drawn. */
+const MAGIC = 0x4c584147, SIDE = 4, PARTS = 6 * SIDE * SIDE;
+/** Light of the galaxy's points when all of them are drawn; fewer points shine brighter to make up for it. */
+const GALAXY = 0.036;
+
+/** Light of a star or a world on the picture, slightly compressed, as the eye does. */
+export const brightness = (mag: number) => 1.35 * Math.pow(10, -0.4 * mag * 0.86);
 
 /** Black-body-like colour for a star's B-V index. */
 function starColor(bv: number, out: Color): Color {
@@ -26,108 +64,137 @@ function starColor(bv: number, out: Color): Color {
   return out.setRGB(f(r), f(g), f(b));
 }
 
-/** The night sky: 41,000 catalogued stars, the Milky Way, and distant worlds as points of light. */
+const v = new Vector3(), c = new Color();
+
+/** The stars in three dimensions: the ones you can fly to, 41,000 from the catalogue, the galaxy behind them, and distant worlds as points of light. */
 export class Stars {
   readonly group = new Object3D();
-  readonly shared = { uBeta: { value: new Vector3() }, uPixel: { value: 1 }, uGain: { value: 1 } };
-  private dots: BufferGeometry;
-  private dotPos = new Float32Array(BODIES.length * 3);
-  private dotLum = new Float32Array(BODIES.length * 4);
+  private shared = { uBeta: { value: new Vector3() }, uPixel: { value: 1 }, uGain: { value: 1 }, uShip: { value: new Vector3() } };
+  private galaxyGain = { value: GALAXY };
+  private dots = new BufferGeometry();
+  private dotPos = new Float32Array((BODIES.length + STARS.length) * 3);
+  private dotLum = new Float32Array((BODIES.length + STARS.length) * 4);
+  private near: Points;
   private lines: LineSegments | null = null;
-  private milky: ShaderMaterial;
-  names: { name: string; dir: Vector3 }[] = [];
+  private galaxy: Points | null = null;
+  /** First star of each part of the galaxy, the middle of the part, and how far it reaches from there, in radians. */
+  private start = new Uint32Array(PARTS + 1);
+  private middle: Vector3[] = [];
+  private wide: number[] = [];
+  /** Bright stars with a name. Places are in light-years from the Sun. */
+  names: { name: string; at: Vector3 }[] = [];
   constellations: { name: string; dir: Vector3 }[] = [];
 
-  constructor() {
+  /** Share of the galaxy's stars to draw, 0 to 1. */
+  private share: number;
+
+  constructor(share: number) {
+    this.share = share;
     this.group.matrixAutoUpdate = false;
-    const quad = new BufferGeometry();
-    quad.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    const mw = mapTexture(true);
-    loadInto(mw, `${ASSETS}sky/milkyway.webp`).catch(() => {});
-    const a = fromEquatorial(1, 0, 0), b = fromEquatorial(0, 1, 0), c = fromEquatorial(0, 0, 1);
-    this.milky = new ShaderMaterial({
-      glslVersion: GLSL3, depthTest: false, depthWrite: false,
-      uniforms: { ...this.shared, tSky: { value: mw }, uInv: { value: new Matrix4() }, uToEq: { value: new Matrix3().set(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z) }, uTan: { value: new Vector3() } },
-      vertexShader: `uniform mat4 uInv; uniform vec3 uTan; out vec3 vDir; void main(){ vDir = mat3(uInv) * vec3(position.xy * uTan.xy, -1.); gl_Position = vec4(position.xy, .5, 1.); }`,
-      fragmentShader: `precision highp float; in vec3 vDir; out vec4 frag; uniform sampler2D tSky; uniform mat3 uToEq; uniform float uGain; ${ABERRATION}
-        void main(){ float dop; vec3 n = normalize(vDir);
-          // undo the squeeze to find which part of the sky is seen here
-          float b = length(uBeta); if (b > 1e-4) { vec3 d = uBeta / b; float c = dot(n, d), g = 1. / sqrt(1. - b * b), k = g * (1. - b * c); n = normalize((n + d * ((g - 1.) * c - g * b)) / k); dop = 1. / k; } else dop = 1.;
-          vec3 e = uToEq * n; vec2 uv = vec2(.5 - atan(e.y, e.x) / 6.2831853, .5 - asin(clamp(e.z, -1., 1.)) / 3.14159265);
-          vec2 dx = dFdx(uv), dy = dFdy(uv); dx.x -= round(dx.x); dy.x -= round(dy.x);
-          vec3 c = textureGrad(tSky, uv, dx, dy).rgb;
-          frag = vec4(max(c - .0035, 0.) * vec3(.92, .96, 1.08) * .05 * uGain * min(dop * dop * dop, 12.), 1.); }`,
-    });
-    const back = new Mesh(quad, this.milky);
-    back.renderOrder = -100;
-    this.dots = new BufferGeometry();
     this.dots.setAttribute('position', new BufferAttribute(this.dotPos, 3));
     this.dots.setAttribute('light', new BufferAttribute(this.dotLum, 4));
-    this.add(back);
-    this.add(new Points(this.dots, this.pointMaterial()), -98);
-    void this.load();
+    this.near = this.add(new Points(this.dots, this.material()), -98);
+    for (let k = 0; k < PARTS; k++) {
+      const f = k >> 4, y = (k >> 2) & 3, x = k & 3;
+      const at = (a: number, b: number) => { const p = [0, 0, 0]; p[f >> 1] = f & 1 ? -1 : 1; p[((f >> 1) + 1) % 3] = Math.tan(((a / SIDE - 0.5) * Math.PI) / 2); p[((f >> 1) + 2) % 3] = Math.tan(((b / SIDE - 0.5) * Math.PI) / 2); return new Vector3(p[0], p[1], p[2]).normalize(); };
+      const mid = at(x + 0.5, y + 0.5);
+      this.middle.push(mid);
+      this.wide.push(Math.max(...[0, 1, 2, 3].map(q => mid.angleTo(at(x + (q & 1), y + (q >> 1))))));
+    }
+    void this.loadGalaxy();
+    void this.loadStars();
   }
 
-  private add(o: Object3D, order = -100) {
+  private add<T extends Object3D>(o: T, order: number): T {
     o.frustumCulled = false;
     o.matrixAutoUpdate = false;
     o.renderOrder = order;
     this.group.add(o);
+    return o;
   }
 
-  private pointMaterial() {
+  private material(kind?: 'GALAXY' | 'PLACE') {
     return new ShaderMaterial({
-      glslVersion: GLSL3, depthTest: false, depthWrite: false, blending: AdditiveBlending, uniforms: this.shared, // not marked transparent, so that worlds are drawn over the stars
-      vertexShader: `in vec4 light; uniform float uPixel, uGain; out vec3 vC; ${ABERRATION}
-        void main(){ float dop; vec3 n = aberrate(normalize(position), dop); vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * n, 1.); p.z = p.w * .5; gl_Position = p;
-          float f = light.w * uGain * min(dop * dop * dop, 20.); float s = clamp(1.7 + 1.5 * log2(1. + f * 2.2), 1.7, 9.); gl_PointSize = s * uPixel * 1.5;
-          vec3 c = light.rgb; float sh = clamp((dop - 1.) * .55, -.8, .8); c = c * vec3(1. - sh, 1., 1. + sh);
-          vC = c * f / (s * s) * 7.; }`,
+      glslVersion: GLSL3, depthTest: false, depthWrite: false, blending: AdditiveBlending, // not marked transparent, so that worlds are drawn over the stars
+      defines: kind ? { [kind]: 1 } : {}, uniforms: kind === 'GALAXY' ? { ...this.shared, uGain: this.galaxyGain } : this.shared, vertexShader: VERTEX,
       fragmentShader: `precision highp float; in vec3 vC; out vec4 frag; void main(){ vec2 q = gl_PointCoord * 2. - 1.; float r = dot(q, q); if (r > 1.) discard; frag = vec4(vC * exp(-r * 4.5) * (1. - r), 1.); }`,
     });
   }
 
-  private async load() {
-    const raw = new Int16Array(await (await fetch(`${ASSETS}sky/stars.bin`)).arrayBuffer()), n = raw.length / 4;
-    const pos = new Float32Array(n * 3), light = new Float32Array(n * 4), v = new Vector3(), c = new Color();
-    const dirs: Vector3[] = [];
+  private async loadGalaxy() {
+    const raw = await (await fetch(`${ASSETS}sky/galaxy.bin`)).arrayBuffer(), head = new Uint32Array(raw, 0, 2 + PARTS + 1);
+    if (head[0] !== MAGIC || head[1] !== SIDE) return;
+    this.start = head.slice(2);
+    const n = this.start[PARTS], shorts = new Int16Array(raw, head.byteLength), bytes = new Uint8Array(raw, head.byteLength), dir = new Int16Array(n * 2), data = new Uint8Array(n * 4);
     for (let i = 0; i < n; i++) {
-      fromEquatorial(raw[i * 4] / 32767, raw[i * 4 + 1] / 32767, raw[i * 4 + 2] / 32767, v).normalize();
-      v.toArray(pos, i * 3);
-      if (i < 400) dirs.push(v.clone());
-      const p = raw[i * 4 + 3] & 0xffff, mag = (p >> 8) / 20 - 2, bv = (p & 255) / 80 - 0.5;
-      starColor(bv, c);
+      dir[i * 2] = shorts[i * 4]; dir[i * 2 + 1] = shorts[i * 4 + 1];
+      for (let k = 0; k < 4; k++) data[i * 4 + k] = bytes[i * 8 + 4 + k];
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('aDir', new BufferAttribute(dir, 2, true));
+    g.setAttribute('aData', new BufferAttribute(data, 4, true));
+    g.boundingSphere = new Sphere();
+    this.galaxy = this.add(new Points(g, [this.material('GALAXY')]), -100);
+  }
+
+  private async loadStars() {
+    const raw = new DataView(await (await fetch(`${ASSETS}sky/stars.bin`)).arrayBuffer()), n = Math.floor(raw.byteLength / 10);
+    const pos = new Float32Array(n * 3), light = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const at = i * 10, i16 = (k: number) => raw.getInt16(at + k * 2, true);
+      v.set(i16(0), i16(1), i16(2)).setLength(16 * Math.pow(2, raw.getUint16(at + 6, true) / 6000)).toArray(pos, i * 3);
+      starColor(raw.getUint8(at + 9) / 80 - 0.5, c);
       const k = 1 / (0.3 * c.r + 0.5 * c.g + 0.2 * c.b);
       light[i * 4] = c.r * k; light[i * 4 + 1] = c.g * k; light[i * 4 + 2] = c.b * k;
-      light[i * 4 + 3] = 1.35 * Math.pow(10, -0.4 * mag * 0.86); // slightly compressed, as the eye does
+      light[i * 4 + 3] = brightness(raw.getUint8(at + 8) / 20 - 2) * Math.pow(v.length(), 1.72);
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('light', new BufferAttribute(light, 4));
-    this.add(new Points(g, this.pointMaterial()), -99);
-    const sky = await (await fetch(`${ASSETS}sky/sky.json`)).json() as { names: [number, string][]; lines: number[][][]; cons: [string, number, number][] };
-    this.names = sky.names.filter(([i]) => dirs[i]).map(([i, name]) => ({ name, dir: dirs[i] }));
+    this.add(new Points(g, this.material('PLACE')), -99);
+    const sky = await (await fetch(`${ASSETS}sky/sky.json`)).json() as { names: [number, number, number, string][]; lines: number[][][]; cons: [string, number, number][] };
+    const near = STARS.filter((s, k) => k && s.V + 5 * Math.log10(s.at.length() / 32.6156) < 4.6 && !s.name.endsWith(' B')).map(s => ({ name: s.name.replace(/ A$/, ''), at: s.at }));
+    this.names = [...sky.names.map(([x, y, z, name]) => ({ name, at: new Vector3(x, y, z) })), ...near];
     const at = (ra: number, de: number) => fromEquatorial(Math.cos(de * DEG) * Math.cos(ra * DEG), Math.cos(de * DEG) * Math.sin(ra * DEG), Math.sin(de * DEG));
     this.constellations = sky.cons.map(([name, ra, de]) => ({ name, dir: at(ra, de) }));
     const seg: number[] = [];
     for (const con of sky.lines) for (const s of con) for (let i = 0; i + 3 < s.length; i += 2) seg.push(...at(s[i], s[i + 1]).toArray(), ...at(s[i + 2], s[i + 3]).toArray());
     const lg = new BufferGeometry();
     lg.setAttribute('position', new BufferAttribute(new Float32Array(seg.map(x => x * 1e6)), 3));
-    this.lines = new LineSegments(lg, new LineBasicMaterial({ color: 0x15202b, blending: AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.lines = this.add(new LineSegments(lg, new LineBasicMaterial({ color: 0x15202b, blending: AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false })), -97);
     this.lines.visible = this.wantLines;
-    this.add(this.lines, -97);
   }
 
   /** Leaves only the worlds: through a strong telescope the field is too narrow for stars. */
-  only(worlds: boolean) { this.group.children.forEach((c, i) => { if (i !== 1) c.visible = !worlds && (c !== this.lines || this.wantLines); }); }
+  only(worlds: boolean) { for (const o of this.group.children) if (o !== this.near) o.visible = !worlds && (o !== this.lines || this.wantLines); }
 
   private wantLines = false;
   showLines(on: boolean) { this.wantLines = on; if (this.lines) this.lines.visible = on; }
   get linesShown() { return this.wantLines; }
 
-  setView(inv: Matrix4, tanX: number, tanY: number) {
-    this.milky.uniforms.uInv.value.copy(inv);
-    this.milky.uniforms.uTan.value.set(tanX, tanY, 0);
+  /**
+   * Prepares one picture.
+   * @param eye the camera from the star in the middle, metres
+   * @param tanX half the width of the picture at a distance of one
+   */
+  update(sky: Sky, eye: Vector3, cam: Quaternion, tanX: number, tanY: number, height: number, beta: Vector3) {
+    const S = this.shared, here = S.uShip.value.copy(eye).divideScalar(LIGHT_YEAR).add(STARS[sky.home].at);
+    S.uBeta.value.copy(beta);
+    S.uPixel.value = height / 1000;
+    STARS.forEach((s, k) => { // the stars you can fly to
+      const l = sky.star(k, v).sub(eye).length(), px = ((BODIES[0].radius / l) * height) / (2 * tanY), mag = s.V + 5 * Math.log10(Math.max(l / LIGHT_YEAR, 1e-9) / 32.6156);
+      this.setDot(BODIES.length + k, v.divideScalar(l), starTint(s.T, c), Math.min(brightness(mag), 400) * (k === sky.home ? 1 - clamp((px - 0.4) / 0.5, 0, 1) : 1));
+    });
+    this.dots.attributes.position.needsUpdate = this.dots.attributes.light.needsUpdate = true;
+    if (!this.galaxy) return;
+    const G = this.galaxy.geometry, fast = beta.length() > 0.05, part = this.share * (fast && this.share < 0.8 ? 0.6 : 1), reach = Math.atan(Math.hypot(tanX, tanY)) + here.length() / 64 + 0.03, ahead = v.set(0, 0, -1).applyQuaternion(cam);
+    this.galaxyGain.value = (GALAXY / part) * (1 - 0.8 * beta.length()); // at speed the sky ahead is squeezed together and would turn white
+    G.groups.length = 0;
+    for (let k = 0; k < PARTS; k++) {
+      if (!fast && ahead.angleTo(this.middle[k]) > reach + this.wide[k]) continue;
+      const from = this.start[k], count = Math.floor((this.start[k + 1] - from) * part), last = G.groups.at(-1);
+      if (last && last.start + last.count === from) last.count += count; else G.addGroup(from, count, 0);
+    }
   }
 
   /** A world too far away to show a disc. `flux` is its brightness on the same scale as the stars. */
@@ -135,5 +202,4 @@ export class Stars {
     dir.toArray(this.dotPos, i * 3);
     this.dotLum[i * 4] = color.r; this.dotLum[i * 4 + 1] = color.g; this.dotLum[i * 4 + 2] = color.b; this.dotLum[i * 4 + 3] = flux;
   }
-  flushDots() { this.dots.attributes.position.needsUpdate = true; this.dots.attributes.light.needsUpdate = true; }
 }

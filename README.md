@@ -1,6 +1,6 @@
 # Spaceship Simulator (browser extension)
 
-Fly a spaceship through the real Solar System. The worlds have their real size, place, gravity, terrain and light.
+Fly a spaceship through the real Solar System and to the nearest stars. The worlds have their real size, place, gravity, terrain and light.
 
 ## Install (no compiling needed)
 1. On GitHub choose the branch `spaceship-simulator-game-by-opus`, press Code > Download ZIP, then unzip it.
@@ -28,6 +28,7 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 | 3 | Light drive, up to 10 times the speed of light |
 | 4 | Faster light drive, up to 100 times the speed of light |
 | 5 | Super light drive, up to 1000 times the speed of light |
+| 6 | Star drive, up to 10 million times the speed of light |
 | H, J | Hover on or off, light drive on or off |
 | O | Auto orbit: moving, or fixed above one place |
 | B | Telescope |
@@ -41,6 +42,11 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 | Mouse | Drag to look around, scroll to move closer |
 | Esc | Menu |
 
+## New in 2.2
+- **A galaxy of stars instead of a picture.** The Milky Way is made of 725,800 separate stars in three dimensions, each with its own temperature, colour and light, with clouds of dust between them. They are placed at random after the real shape of the galaxy. High quality draws 75% of them, Medium 50% and Low 28%.
+- **The nearest stars are real.** 189 stars within 30 light-years of the Sun, in every direction, with their real place, size, temperature, mass and light. 41,000 more from the star catalogue shine at their measured distances.
+- **Star drive (6).** Choose a star on the map under "Nearest stars" and press "Fly there": Alpha Centauri is about a minute away. The ship can go as far as 31 light-years from the Sun; the stars beyond can be seen but not reached.
+
 ## New in 2.1
 - **Two more engines.** Faster light drive (100c) and super light drive (1000c). Neptune is about a minute and a half away. The drives slow down by themselves near worlds.
 - **Telescope (B).** Choose a world or a place. It turns to the target, follows it, zooms and focuses by itself. Turn off any of the three to do it by hand.
@@ -51,9 +57,9 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 - **Fly into the Sun and the gas planets,** down to the core and out the other side. Every rocky world can be landed on.
 
 ## What is real and what is not
-Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions.
-Close to real: temperature, pressure and layers inside the Sun and the gas planets, and the size of the arcs on the Sun. They rise and fall much faster here than in nature, where one takes hours.
-Invented: the ship "Petrel", its endless fuel and its hull that survives the core of the Sun, the station, the landing bases, the three light drives, and the look of the inside of worlds, which nobody has seen.
+Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions, and the size, temperature and light of the nearest stars.
+Close to real: temperature, pressure and layers inside the Sun and the gas planets, and the size of the arcs on the Sun. They rise and fall much faster here than in nature, where one takes hours. The Milky Way: the galaxy really has more than 100 billion stars, and most of their places are not known, so the ones here are a random sample.
+Invented: the ship "Petrel", its endless fuel and its hull that survives the core of the Sun, the station, the landing bases, the four light drives, the look of the surface of other stars, and the look of the inside of worlds, which nobody has seen.
 
 Near the ground on Earth the game loads satellite photos over the internet. Without a connection it uses the built-in map. You can turn the photos off in Settings.
 
@@ -67,7 +73,7 @@ Near the ground on Earth the game loads satellite photos over the internet. With
 `npm start` opens a test server, `npm run check` checks the types and `npm test` tests the orbits and the flying.
 
 ## Where things are (src folder)
-- astro: the worlds, where they are at any moment, gravity, what is inside them
+- astro: the worlds and the nearest stars, where they are at any moment, gravity, what is inside them
 - terrain: ground built from survey heights, in background threads
 - render: picture: ground, air, clouds, Sun and its storms, inside of worlds, stars, shadows, rocks
 - ship: shape of the ship, cockpit, flames
@@ -77,7 +83,7 @@ Near the ground on Earth the game loads satellite photos over the internet. With
 - ui: screens, instruments, panels, maps (TSX)
 - extension: what happens when you click the icon
 
-The maps are in dist/assets. The build leaves them alone.
+The maps are in dist/assets. The build leaves them alone. The stars there (`sky/galaxy.bin`, `sky/stars.bin`) and `src/astro/nearStars.ts` are made by `tools/galaxy.py` in the branch `native-solarsys-android`.
 
 ## Publish a new release
 1. Raise "version" in package.json and commit it.

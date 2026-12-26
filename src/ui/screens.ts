@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { DEG, clamp } from '../core/constants.ts';
 import { distance, duration, speed } from '../core/format.ts';
 import { orbitFrom } from '../astro/orbit.ts';
+import { EDGE } from '../flight/ship.ts';
 import { HOLD_NAME, MODE_NAME, type Game } from '../game/game.ts';
 import { INK } from './symbols.ts';
 
@@ -62,7 +63,7 @@ export function drawScreens(g: Game) {
       col(0, 'HIGHEST', o.escaping ? 'escaping' : distance(o.ra - B.radius)); col(1, 'LOWEST', o.rp < B.radius ? 'ground' : distance(o.rp - B.radius), o.rp < B.radius ? INK.amber : INK.hud); col(2, 'ONE TURN', duration(o.period));
     } else text('ON THE GROUND', 1048, 350, 22, '#5d8f76');
   } else if (A.depth) { text(A.depth.layer.toUpperCase(), 1048, 100, 22, INK.amber, 'left', true); text(`${Math.round(A.depth.kelvin - 273).toLocaleString('en')} °C`, 1048, 140, 24); text(`${distance(A.inside * B.radius)} to centre`, 1048, 176, 20, '#5d8f76'); }
-  else if (s.light) { text(MODE_NAME[s.mode].toUpperCase(), 1048, 100, 22, INK.amber, 'left', true); text(s.limitedBy ? `slowed by ${s.limitedBy}` : 'free space', 1048, 136, 20, '#5d8f76'); }
+  else if (s.light) { text(MODE_NAME[s.mode].toUpperCase(), 1048, 100, 22, INK.amber, 'left', true); text(s.limitedBy ? (s.limitedBy === EDGE ? EDGE : `slowed by ${s.limitedBy}`) : 'free space', 1048, 136, 20, '#5d8f76'); }
   if (g.target) { text(g.target.name.toUpperCase(), 1048, 326, 20, INK.accent, 'left', true); text(distance(g.reach(g.target)), 1048, 356, 24, INK.accent, 'left', true); }
   g.model.cockpit.touch();
 }

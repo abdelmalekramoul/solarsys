@@ -72,7 +72,7 @@ function Free({ g }: { g: Game }) {
 const GROUPS: [string, [Action[] | string[], string][]][] = [
   ['Speed', [[['faster', 'slower'], 'More or less throttle, inside your level'], [['+', '−'], 'Next or previous level: this changes your top speed'], [['boost'], 'Hold for 150% of the level. It never runs out'], [['cut'], 'Cut the engines and stop']]],
   ['Steering', [[['yawLeft', 'yawRight'], 'Turn left and right'], [['noseDown', 'noseUp'], 'Nose down and up'], [['rollLeft', 'rollRight'], 'Roll'], [['up', 'down'], 'Rise and descend'], [['slideLeft', 'slideRight'], 'Slide left and right']]],
-  ['Flying', [[['1', '2'], 'Hover, main engines'], [['3', '4', '5'], 'Light drive, faster light drive, super light drive: up to 10, 100 and 1000 times the speed of light'], [['cruise'], 'Light drive on or off'], [['orbit'], 'Auto orbit: moving, or fixed above one place'], [['hold'], 'Hold the nose along your path, against it, or at the target'], [['land'], 'Land here by autopilot'], [['autopilot'], 'Fly to the target by autopilot'], [['gear'], 'Wheels']]],
+  ['Flying', [[['1', '2'], 'Hover, main engines'], [['3', '4', '5'], 'Light drive, faster light drive, super light drive: up to 10, 100 and 1000 times the speed of light'], [['6'], 'Star drive: up to 10 million times. A minute to the nearest stars, and as far as 30 light-years'], [['cruise'], 'Light drive on or off'], [['orbit'], 'Auto orbit: moving, or fixed above one place'], [['hold'], 'Hold the nose along your path, against it, or at the target'], [['land'], 'Land here by autopilot'], [['autopilot'], 'Fly to the target by autopilot'], [['gear'], 'Wheels']]],
   ['Looking around', [[['view'], 'Outside, cockpit, nose'], [['scope'], 'Telescope'], [['map'], 'Maps, targets and quick go'], [['next'], 'Next target'], [['warpDown', 'warpUp'], 'Slower or faster time, and backwards'], [['pauseTime'], 'Stop time'], [['Esc'], 'Menu']]],
 ];
 function Controls({ g }: { g: Game }) {
@@ -103,7 +103,7 @@ function Credits({ g }: { g: Game }) {
     ['Earth', 'Blue Marble and Black Marble (NASA Earth Observatory). Heights from Terrain Tiles on AWS. Photos near the ground: Esri World Imagery, Maxar, Earthstar Geographics and the GIS user community.'],
     ['Other worlds', 'Mercury (MESSENGER), Venus (Magellan), the moons of Jupiter and Saturn (Voyager, Galileo, Cassini), Pluto and Charon (New Horizons), Ceres and Vesta (Dawn), Phobos (Viking): NASA, JPL, ESA and USGS Astrogeology.'],
     ['Jupiter, Saturn, Venus clouds, Earth clouds', 'Solar System Scope, CC BY 4.0.'],
-    ['Sky', 'Stars from the d3-celestial catalogue (Olaf Frohn, BSD). Milky Way from NASA Deep Star Maps 2020.'],
+    ['Sky', 'Stars from the d3-celestial catalogue (Olaf Frohn, BSD), with their distances from the Hipparcos satellite (ESA). The stars you can fly to come from the lists of nearest stars on Wikipedia, which collect the measurements of Gaia, Hipparcos and RECONS. The Milky Way is 725,800 separate stars, placed at random after the real shape of the galaxy.'],
     ['Positions', 'Orbits from JPL, the Moon after Jean Meeus, spin from the IAU.'],
     ['Letters', 'B612, the typeface made for Airbus cockpits (SIL Open Font License).'],
   ];

@@ -10,7 +10,7 @@
 
 **Jupiter, Saturn, Saturn's rings, the clouds of Venus and Earth.** Solar System Scope, CC BY 4.0, https://www.solarsystemscope.com/textures/
 
-**Sky.** Star data: d3-celestial by Olaf Frohn, BSD 3-Clause. Milky Way: NASA Goddard Space Flight Center Scientific Visualization Studio, Deep Star Maps 2020.
+**Sky.** Star data: d3-celestial by Olaf Frohn, BSD 3-Clause. Distances: Hipparcos (ESA). The stars you can fly to: the lists of nearest stars on Wikipedia, which collect the measurements of Gaia, Hipparcos and RECONS. The Milky Way is generated: no picture is used.
 
 **Positions.** Planets: approximate elements by JPL. Moon: Jean Meeus, Astronomical Algorithms. Rotation: IAU Working Group on Cartographic Coordinates.
 

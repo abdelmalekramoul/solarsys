@@ -1,8 +1,9 @@
 import { Color, Matrix4, Mesh, NoToneMapping, PerspectiveCamera, Quaternion, Scene, SphereGeometry, Texture, Vector3, Vector4, WebGLRenderer, type IUniform } from 'three';
-import { AU, clamp } from '../core/constants.ts';
+import { AU, clamp, smoothstep } from '../core/constants.ts';
 import { BODIES, BODY_INDEX, type BodyDef } from '../astro/bodies.ts';
 import type { Sky } from '../astro/ephemeris.ts';
 import { isOpen } from '../astro/inside.ts';
+import { STARS, starTint } from '../astro/stars.ts';
 import { HEIGHTS } from '../terrain/heightIndex.ts';
 import type { WorkerPool } from '../terrain/pool.ts';
 import { Surface } from '../terrain/surface.ts';
@@ -13,16 +14,16 @@ import { groundMaterial, groundShared, type GroundShared } from './ground.ts';
 import { Post } from './post.ts';
 import { Shadows } from './shadows.ts';
 import { solidUniforms } from './solid.ts';
-import { Stars } from './stars.ts';
+import { Stars, brightness } from './stars.ts';
 import { SUN_DISC, Sun } from './sun.ts';
 import { ASSETS, dataTexture, loadInto, mapTexture, pixel, setMaxMapSize, soilTexture } from './textures.ts';
 
-export interface Quality { scale: number; samples: number; detail: number; shadow: number; steps: number; maps: number; storms: number }
+export interface Quality { scale: number; samples: number; detail: number; shadow: number; steps: number; maps: number; storms: number; /** Share of the galaxy's 725,800 stars. */ stars: number }
 export const QUALITY: Record<'low' | 'medium' | 'high' | 'ultra', Quality> = {
-  low: { scale: 0.7, samples: 2, detail: 1.7, shadow: 1024, steps: 8, maps: 4096, storms: 0.5 },
-  medium: { scale: 0.85, samples: 2, detail: 2.2, shadow: 1536, steps: 11, maps: 4096, storms: 0.75 },
-  high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192, storms: 1 },
-  ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192, storms: 1.3 },
+  low: { scale: 0.7, samples: 2, detail: 1.7, shadow: 1024, steps: 8, maps: 4096, storms: 0.5, stars: 0.28 },
+  medium: { scale: 0.85, samples: 2, detail: 2.2, shadow: 1536, steps: 11, maps: 4096, storms: 0.75, stars: 0.5 },
+  high: { scale: 1, samples: 4, detail: 2.8, shadow: 2048, steps: 14, maps: 8192, storms: 1, stars: 0.75 },
+  ultra: { scale: 1.25, samples: 4, detail: 3.6, shadow: 4096, steps: 20, maps: 8192, storms: 1.3, stars: 1 },
 };
 
 /** Survey patches that come with their own photograph. */
@@ -59,7 +60,7 @@ export interface CameraState {
 }
 
 const day = new Vector3();
-const m = new Matrix4(), v = new Vector3(), w = new Vector3(), q = new Quaternion(), color = new Color();
+const m = new Matrix4(), v = new Vector3(), w = new Vector3(), q = new Quaternion(), color = new Color(), tint = new Color();
 
 /** Share of the Sun's disc hidden by a disc R times as wide whose middle is d solar radii away. */
 function covered(R: number, d: number): number {
@@ -75,7 +76,7 @@ export class WorldView {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(60, 1, 0.08, 4e13);
   readonly air = new Air();
-  readonly stars = new Stars();
+  readonly stars: Stars;
   readonly sun: Sun;
   private deep = new Deep();
   /** The world without ground that the camera is inside of, or -1. */
@@ -106,6 +107,9 @@ export class WorldView {
   home: { body: number; rel: Vector3 } | null = null;
   /** Sunlight reaching the camera area, 0 to 1 per colour, after air and eclipses. */
   readonly sunHere = new Color(1, 1, 1);
+  /** Colour of the star next to the Sun's, and how far away the Sun would look as bright, in AU. */
+  private sunTint = new Color(1, 1, 1);
+  private sunFar = 1;
   readonly sunDir = new Vector3(1, 0, 0);
   energyHere = SUN_POWER;
   private depth = 1;
@@ -127,6 +131,7 @@ export class WorldView {
     setMaxMapSize(Math.min(quality.maps, r.capabilities.maxTextureSize));
     this.shadows = new Shadows(r, quality.shadow);
     this.post = new Post(this.air.uniforms, this.clouds, quality.steps);
+    this.stars = new Stars(quality.stars);
     this.sun = new Sun(this.post.view, quality.storms);
     this.solid = solidUniforms(this.air.uniforms, this.shadows.uniforms);
     loadInto(this.clouds, `${ASSETS}maps/earth_clouds.webp`, true).catch(() => {});
@@ -246,7 +251,8 @@ export class WorldView {
     const pxPerRad = H / (2 * Math.tan((c.fov * Math.PI) / 360));
     this.time = sky.t;
     const ref = sky.pos[c.ref];
-    const viewerAU = Math.max(0.05, w.copy(ref).add(c.pos).length() / AU);
+    const home = STARS[sky.home], viewerAU = this.sunFar = Math.max(0.05, w.copy(ref).add(c.pos).length() / AU / Math.sqrt(home.L)), t0 = starTint(STARS[0].T, tint);
+    if (sky.home) { const { r, g, b } = t0, t1 = starTint(home.T, this.sunTint); t1.setRGB(t1.r / r, t1.g / g, t1.b / b); } else this.sunTint.setRGB(1, 1, 1);
     const gain = Math.pow(clamp(viewerAU, 0.05, 45), 1.65);
     for (let i = 0; i < BODIES.length; i++) {
       const x = this.visuals[i];
@@ -329,7 +335,7 @@ export class WorldView {
     this.air.use(r, ab);
 
     const T = this.post.air.u, sunSeenHere = inI < 0 ? this.sunSeen(shipRel) : 0;
-    this.sunHere.setScalar(sunSeenHere);
+    this.sunHere.copy(this.sunTint).multiplyScalar(sunSeenHere);
     this.air.uniforms.uSunSize.value = clamp(BODIES[0].radius / this.visuals[0].dist, 0.0001, 0.2);
     T.uFog.value.w = 0;
     if (ab) {
@@ -374,7 +380,7 @@ export class WorldView {
       const mag = -26.74 + 5 * Math.log10(r1) - 2.5 * Math.log10(Math.max(1e-30, d.albedo * (d.radius / x.dist) ** 2 * phase));
       color.set(d.color);
       const lum = 0.3 * color.r + 0.5 * color.g + 0.2 * color.b;
-      this.stars.setDot(i, v, color.multiplyScalar(1 / lum), 1.35 * Math.pow(10, -0.4 * mag * 0.86) * (1 - clamp((x.px - 0.6) / 0.9, 0, 1)));
+      this.stars.setDot(i, v, color.multiplyScalar(1 / lum), brightness(mag) * (1 - clamp((x.px - 0.6) / 0.9, 0, 1)));
       if (!show) return;
       const near1 = near.includes(i) && x.px > 14;
       if (x.giant) {
@@ -424,11 +430,8 @@ export class WorldView {
       scene.children.length = 0;
       scene.children.push(this.deep.mesh, ...keep);
     }
-    this.stars.flushDots();
-    this.stars.shared.uBeta.value.copy(this.beta);
-    this.stars.shared.uPixel.value = r.domElement.height / 1000;
     const S = this.visuals[0], filter = this.gaze?.body === 0 && this.gaze.filter;
-    this.sun.update(S.rel, S.def.radius, sky.rot[0], this.time, this.storm, v.set(1, 0, 0).applyQuaternion(cam.quaternion), w.set(0, 1, 0).applyQuaternion(cam.quaternion), (2 * Math.tan((cam.fov * Math.PI) / 360)) / r.domElement.height, filter);
+    this.sun.update(S.rel, S.def.radius, sky.rot[0], this.time, this.storm, v.set(1, 0, 0).applyQuaternion(cam.quaternion), w.set(0, 1, 0).applyQuaternion(cam.quaternion), (2 * Math.tan((cam.fov * Math.PI) / 360)) / r.domElement.height, filter, this.sunTint, STARS[sky.home].T);
     if (inI < 0) scene.children.push(this.sun.group);
 
     // shadows near the ground
@@ -444,7 +447,7 @@ export class WorldView {
     this.lightSolids(shipRel, ab);
 
     const tanY = Math.tan((cam.fov * Math.PI) / 360), tanX = tanY * cam.aspect, view = this.post.view;
-    this.stars.setView(cam.matrixWorld, tanX, tanY);
+    this.stars.update(sky, v.copy(this.visuals[0].rel).negate().clone(), cam.quaternion, tanX, tanY, r.domElement.height, this.beta);
     view.uRight.value.set(1, 0, 0).applyQuaternion(cam.quaternion).multiplyScalar(tanX);
     view.uUp.value.set(0, 1, 0).applyQuaternion(cam.quaternion).multiplyScalar(tanY);
     view.uFwd.value.set(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -465,7 +468,7 @@ export class WorldView {
       const edge = clamp(1.6 - 2 * Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)), 0, 1);
       const airHere = ab ? clamp(1 - (this.visuals[airI].dist - ab.radius) / (ab.air!.scaleHeight * 3.2), 0, 1) * clamp(ab.air!.density * 4, 0, 1) : 0;
       const size = S.def.radius / S.dist;
-      F.uFlare.value.set(x, y, edge * (l > 0 ? 1 : 0) * clamp(Math.pow(0.00465 / size, -0.35), 0.25, 1.4) * clamp(1.2 - size * 9, 0, 1) * (0.35 + 0.65 * (1 - airHere)), Math.max(0.02, 1 - airHere * 1.15) * clamp(0.03 / size, 0.05, 1));
+      F.uFlare.value.set(x, y, edge * (l > 0 ? 1 : 0) * clamp(Math.pow(0.00465 / size, -0.35), 0.25, 1.4) * clamp(1.2 - size * 9, 0, 1) * (0.35 + 0.65 * (1 - airHere)) * (1 - smoothstep(1.6, 4, Math.log10(this.sunFar))), Math.max(0.02, 1 - airHere * 1.15) * clamp(0.03 / size, 0.05, 1));
       F.uFlareC.value.set(c.r, c.g * 0.96, c.b * 0.9);
       E.uSunAt.value.set(x, y, a / tanX, a / tanY);
       E.uSunFar.value = Math.min(S.dist * 0.5, 1e19);
@@ -496,13 +499,13 @@ export class WorldView {
     const x = this.visuals[best], d = x.def;
     u.uSunDir.value.copy(this.sunDir);
     u.uSunLight.value.copy(this.sunHere).multiplyScalar(this.energyHere);
-    u.uSunRaw.value.setScalar(this.energyHere);
+    u.uSunRaw.value.copy(this.sunTint).multiplyScalar(this.energyHere);
     u.uUp.value.subVectors(at, x.rel).normalize();
     color.set(d.color);
     u.uGround.value.copy(color).multiplyScalar((d.albedo * 1.1) / Math.max(0.05, 0.3 * color.r + 0.5 * color.g + 0.2 * color.b));
-    u.uAround.value.setRGB(0, 0, 0);
+    u.uAround.value.setRGB(0.8, 0.9, 1.1).multiplyScalar(0.035 * smoothstep(1.8, 3.2, Math.log10(this.sunFar))); // between the stars only their faint light is left
     const blaze = clamp((BODIES[0].radius / this.visuals[0].dist - 0.1) / 0.6, 0, 1);
-    if (blaze > 0) u.uAround.value.setRGB(0.5, 0.24, 0.09).multiplyScalar(blaze); // next to the Sun, burning gas on every side lights the shadows
+    if (blaze > 0) u.uAround.value.setRGB(0.5, 0.24, 0.09).multiply(this.sunTint).multiplyScalar(blaze); // next to the Sun, burning gas on every side lights the shadows
     if (u.uLampOn.value > 0) u.uAround.value.addScalar(0.16 * u.uLampOn.value); // the floodlit ground lights the ship from below
     if (this.insideOf >= 0) { // light comes from everywhere, a little more from below
       const c = this.deep.light;

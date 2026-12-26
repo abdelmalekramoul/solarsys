@@ -4,13 +4,13 @@ export const KEYS = {
   noseUp: 'ArrowDown', noseDown: 'ArrowUp', turnLeft: 'ArrowLeft', turnRight: 'ArrowRight',
   up: 'Space', down: 'KeyC', slideLeft: 'KeyZ', slideRight: 'KeyR', boost: 'ShiftLeft', cut: 'KeyX',
   hover: 'KeyH', cruise: 'KeyJ', gear: 'KeyG', land: 'KeyL', autopilot: 'KeyP', hold: 'KeyF', view: 'KeyV', map: 'KeyM', next: 'KeyT',
-  engine1: 'Digit1', engine2: 'Digit2', engine3: 'Digit3', engine4: 'Digit4', engine5: 'Digit5',
+  engine1: 'Digit1', engine2: 'Digit2', engine3: 'Digit3', engine4: 'Digit4', engine5: 'Digit5', engine6: 'Digit6',
   scope: 'KeyB', orbit: 'KeyO', pauseTime: 'KeyK', warpUp: 'Period', warpDown: 'Comma', help: 'F1',
 } as const;
 export type Action = keyof typeof KEYS;
 
 /** What is printed on this keyboard's keys. */
-export const labels = new Map<string, string>([['Space', 'Space'], ['ShiftLeft', 'Shift'], ['ArrowUp', '↑'], ['ArrowDown', '↓'], ['ArrowLeft', '←'], ['ArrowRight', '→'], ['Period', '.'], ['Comma', ','], ['F1', 'F1'], ...[1, 2, 3, 4, 5].map(n => [`Digit${n}`, String(n)] as [string, string])]);
+export const labels = new Map<string, string>([['Space', 'Space'], ['ShiftLeft', 'Shift'], ['ArrowUp', '↑'], ['ArrowDown', '↓'], ['ArrowLeft', '←'], ['ArrowRight', '→'], ['Period', '.'], ['Comma', ','], ['F1', 'F1'], ...[1, 2, 3, 4, 5, 6].map(n => [`Digit${n}`, String(n)] as [string, string])]);
 export async function readLayout() {
   const kb = (navigator as { keyboard?: { getLayoutMap(): Promise<Map<string, string>> } }).keyboard;
   try { const m = await kb?.getLayoutMap(); m?.forEach((v, k) => { if (/^(Key|Period|Comma)/.test(k)) labels.set(k, v.toUpperCase()); }); } catch { /* the browser keeps it private: show US names */ }
