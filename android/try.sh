@@ -25,7 +25,8 @@ tap 650 58; sleep 6; picture 6-map # Map
 adb shell input keyevent BACK; sleep 3
 adb shell input keyevent HOME; sleep 4 # the window goes away and comes back
 adb shell am start -W -n "$APP/.MainActivity"; sleep 8; picture 7-back
-tap 720 58; sleep 6; picture 8-telescope # Telescope
+tap 176 276; sleep 5 # Continue
+tap 720 58; sleep 10; picture 8-telescope # Telescope
 tap 190 219; sleep 45; picture 9-centre # Centre: the black hole
 for i in 1 2 3; do tap 190 404; sleep 2; done; sleep 40; picture 10-nebula # Next, three times: the Orion Nebula
 adb shell dumpsys meminfo "$APP" | grep -E "TOTAL|Graphics|Native Heap" | head -5
