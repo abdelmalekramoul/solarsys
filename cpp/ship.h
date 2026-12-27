@@ -16,6 +16,7 @@ struct Commands { double pitch = 0, yaw = 0, roll = 0, lift = 0, side = 0, throt
 struct Ground { double h = 0, size = 0; V3 normal{0, 1, 0}; };
 using GroundFn = std::function<bool(int body, const V3& p, Ground& out)>; // false while the ground is still loading
 
+struct Glide { bool up = false; std::optional<V3> spot; }; // the landing computer: straight up, or down to `spot` (a direction in axes that turn with the world), or straight down
 struct Keep { bool fixed, natural; double radius; V3 place, axis; double rate; }; // a circle the computer holds the ship on
 struct DayOrbit { double radius; bool natural; };
 DayOrbit dayOrbit(int i);
@@ -56,13 +57,13 @@ public:
   static constexpr int EDGE = -2; bool atEdge = false;
   struct { double main = 0, lift = 0; V3 rcs; bool boost = false; double contact = 0; } fx;
   Around around; bool groundKnown = false;
-  std::optional<V3> targetDir; struct Mate { V3 pos, vel; }; std::optional<Mate> mate; std::optional<Keep> keep;
+  std::optional<V3> targetDir; struct Mate { V3 pos, vel; }; std::optional<Mate> mate; std::optional<Keep> keep; std::optional<Glide> glide; bool guided = false; // guided: the autopilot is flying, which is quicker than hands and may come closer to a world
   Q carried; V3 ride; bool invincible = true; std::vector<Event> events; Sky sky; Systems sys;
-  double react() const { return mode == Mode::Star ? 1.4 : 2.6; } // seconds the light drive keeps between the ship and any world ahead
+  double react() const { return guided ? .35 : mode == Mode::Star ? 1.4 : 2.6; } // seconds the light drive keeps between the ship and any world ahead
 
   explicit Ship(GroundFn g) : ground(std::move(g)) {}
   const Body& body() const { return BODIES[ref]; }
-  double limit() const { return LEVELS[(int)mode][level[(int)mode] - 1]; }
+  double limit() const { return LEVELS[(int)mode][level[(int)mode] - 1] * (!guided ? 1 : mode == Mode::Super ? 20 : mode == Mode::Star ? 5 : 1); }
   int& lv() { return level[(int)mode]; }
   bool light() const { return isLight(mode); }
   V3 forward() const { return quat * V3{0, 0, -1}; }
@@ -72,9 +73,11 @@ public:
   V3 airVelocity() const { return cross(sky.omega[ref], pos); } // speed of the turning ground at the ship
   V3 toBody(const V3& p) const { return sky.rot[ref].inv() * p; }
   void measure();
-  std::string canCruise() const; double cruiseFloor(int i) const;
+  std::string canCruise() const; double orbitFloor(int i) const, cruiseFloor(int i) const; // lowest height for an orbit, and for the light drive
+  double hottest(double heat) const { return around.density > 0 ? std::cbrt(heat / (1.74e-4 * std::sqrt(around.density / .9))) : INF; } // speed at which the air heats the hull this much, W/m2
+  static double slowTo(double d, double a, double b) { return std::sqrt(b * b + 2 * a * std::max(0., d)) - b; } // fastest speed that still stops within d metres when braking with a; b makes the end soft
   std::string setMode(Mode m); // why the change was refused, or nothing
-  void step(double real, double warp, Commands cmd);
+  void step(double dt, Commands cmd);
   void setTime(double t); void goHome(int star) { if (star != sky.home) sky.move(star); } // changes the star in the middle without moving anything else
   double sunAway() const { return (pos + sky.pos[ref]).len() / std::sqrt(STARS[sky.home].L); } // distance at which the Sun would look as bright as this star does
   void startKeep(bool fixed, std::optional<V3> axis = {});
@@ -87,8 +90,8 @@ public:
 
 private:
   GroundFn ground; Ground g; V3 parkPos; Q parkQuat; double still = 0;
-  void leaveCruise(); void circle(double dt); void changeRef(); void changeStar(); void turn(double dt, const Commands& c); void level3(V3& out) const;
+  void leaveCruise(); void circle(double dt); void changeRef(); void changeStar(); void turn(double dt, const Commands& c); void swing(double dt, const Commands& c); V3 guide(const V3& rel, V3& brake) const; void level3(V3& out) const;
   void push(double dt, const Commands& c, bool full, double t); void touch(double dt, V3& felt, const V3& rel, const Commands& c);
-  void parked(double dt, const Commands& c); void coast(double dt); void cruise(double real, double warp, const Commands& c);
+  void parked(double dt, const Commands& c); void coast(double dt); void cruise(double dt, const Commands& c);
   void warm(double dt); void machinery(double dt, const Commands& c); void damage(double n, bool scrape);
 };

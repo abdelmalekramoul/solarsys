@@ -24,8 +24,13 @@ int main(int argc, char** argv) {
   if (a == "site") site(b.c_str(), argc > 8 ? atof(argv[8]) : 25); else if (a == "orbit") { const Body& B = BODIES[bodyIndex(b)]; orbit(b.c_str(), B.kind == Kind::Star ? B.radius * 6 : B.kind == Kind::Gas ? B.radius * .9 : std::max(8000., B.radius * .07), argc > 8 ? atof(argv[8]) : 40); } else if (a == "station") { Start s; s.kind = Start::AtStation; s.away = 160; g.begin(s, nullptr); }
   else if (a == "star") { Start s; s.kind = Start::AtSpot; s.how = Start::Orbit; for (size_t i = 0; i < STARS.size(); i++) if (b == STARS[i].name) s.star = (int)i; g.begin(s, nullptr); }
   else if (a == "mission") { for (auto& m : MISSIONS) if (m.id == b) g.begin(m.start, &m); }
-  if (a == "fly" || a == "scope") orbit("earth", 420e3, 40);
-  bool ok = wait(g); if (a == "fly") { for (size_t i = 0; i < STARS.size(); i++) if (b == STARS[i].name) g.flyTo(starTarget((int)i)); double t = getenv("FLY") ? atof(getenv("FLY")) : 30; for (int i = 0; i < t * 30; i++) { Commands c; g.pilot.update(c); g.ship.step(1 / 30., 1, c); } } // part of the way to a star
+  if (a == "fly" || a == "scope" || a == "go") orbit("earth", 420e3, 40);
+  bool ok = wait(g); if (a == "fly") { for (size_t i = 0; i < STARS.size(); i++) if (b == STARS[i].name) g.flyTo(starTarget((int)i)); double t = getenv("FLY") ? atof(getenv("FLY")) : 30; for (int i = 0; i < t * 30; i++) { Commands c; g.pilot.update(c); g.ship.step(1 / 30., c); } } // part of the way to a star
+  if (a == "go") { // go:<site>: the whole flight by autopilot from an orbit around Earth, with time WARP times faster
+    g.flyTo(siteTarget(siteById(b))); double fast = getenv("WARP") ? atof(getenv("WARP")) : 1, t0 = g.ship.t, busy = 0; for (int i = 0; i < (int)WARPS.size(); i++) if (WARPS[i] == fast) g.setWarp(i); int n = 0; V3 v;
+    for (; n < 6000 && g.pilot.on(); n++) { double t1 = platform::now(), dt = 1 / 30.; g.frame(dt); busy += platform::now() - t1; g.world->pools.drain(.03); }
+    std::printf("%s: %.0f s for the ship, %d pictures at 30 a second, landed %d, hull %.0f, %.1f m from the middle, rate now %g, %.0f ms a picture\n", b.c_str(), g.ship.t - t0, n, g.ship.landed, g.ship.hull, g.reach(g.target), g.rate(), busy / n * 1000);
+  }
   if (a == "scope") { // scope:<name>[@magnification[@ir]]
     std::string n = b.substr(0, b.find('@')); size_t at = b.find('@'); if (n == "any") g.randomStar(); else { Target t; for (int i = 0; i < N_BODIES; i++) if (n == BODIES[i].id) t = bodyTarget(i); for (int i = 0; i < (int)STARS.size(); i++) if (n == STARS[i].name) t = starTarget(i); if (t) g.useScope(true, t); else g.lookAt(n); }
     g.frame(1 / 30.); if (at != std::string::npos) { g.scope.want = atof(b.c_str() + at + 1); g.scope.autoPower = false; if (b.find("@ir") != std::string::npos) g.scope.infrared = true; } g.scope.power = g.scope.autoPower ? g.scope.want * .5 : g.scope.want; for (int i = 0; i < 90; i++) g.frame(1 / 30.);

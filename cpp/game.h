@@ -45,5 +45,5 @@ public:
 private:
   std::optional<Start> flying; Sky sky; double dim = 0, slow = 0, blast = 0, lostAt = 0, loadStart = 0, loadClock = 0, pacedAt = 0, warned = 0, zoom = 1, pathAt = -9; int snap = 5, paced = 0; std::optional<double> placing; Mode lastLight = Mode::Cruise;
   struct { double yaw = .3, pitch = .16, dist = 46; Q frame; double idle = 0, shake = 0; } orbit; struct { double yaw = 0, pitch = 0; } head;
-  double whenSun(int body, const V3& dir, double up, double t); void arriveAt(const Start& p, double t), prepare(), backdrop(), pilotOff(), pace(double dt), findMate(), hear(), follow(double dt), camera(double dt, bool live), draw(double dt, bool live, const Commands& c), lookAhead(); int topWarp(const Commands& c); bool stepDone(const std::string& id, int n); V3 toStation() const; Commands commands() const;
+  double whenSun(int body, const V3& dir, double up, double t); void arriveAt(const Start& p, double t), prepare(), backdrop(), pilotOff(), pace(double dt), findMate(), hear(), follow(double dt), fly(double dt, Commands& cmd), camera(double dt, bool live), draw(double dt, bool live, const Commands& c), lookAhead(); int topWarp(const Commands& c); bool stepDone(const std::string& id, int n); V3 toStation() const; Commands commands() const;
 };

@@ -22,6 +22,7 @@ It needs Android 8 or newer, OpenGL ES 3 and about 60 MB. A phone with 4 GB of m
 | Boost, Stop | 150% for as long as you hold it; cut the engines and stop |
 | Hover, Main, Light, Faster, Super, Star | The six engines. Super reaches 1000 times the speed of light. Star reaches 10 million times: about a minute to the nearest stars |
 | Nose, Wheels, Land | Hold the nose in a direction, wheels, land here by autopilot |
+| −, ❚❚, 1×, + at the top | Speed of time, like a timelapse: 1× to 10×, then 15× to 100× and up to a million. Hold + to run through them, tap the number for the whole list |
 | Drag, or spread two fingers | Look around, move closer |
 | Map, Telescope, Orbit, View, Menu | At the top of the screen. The back gesture opens the menu too |
 
@@ -37,6 +38,11 @@ Open Menu > Settings. You can change everything while you fly.
 
 ## What is real and what is not
 Real: maps and heights of the worlds, orbits, gravity, air, heat of re-entry, eclipses, star positions.
+
+## Autopilot and time
+- **Fast flights.** The light drive goes as fast as the worlds around it allow and slows down late: about 9 seconds to Mars, 12 to Neptune, 20 to Alpha Centauri.
+- **Fast landings.** The light drive goes down to where the air gets thick. From there the landing computer (`Ship::guide`) falls at the highest speed that it can still stop from, and that the belly of the ship can take, and brakes once, evenly, down to the wheels: about half a minute from an orbit around Earth, 20 seconds on the Moon.
+- **Timelapse.** Faster time runs the same small steps of flight, only more of them in each picture. So the engines, the autopilot and the machines inside fly exactly as at normal speed. In flight it goes up to 100×. The last seconds of a landing run at no more than 10×.
 
 ## The telescope
 - **Every star.** The more you zoom, the more stars appear, about 100 billion in all, and each can be magnified until you see its surface (up to 5 trillion times). A star is always found again in the same place.

@@ -21,7 +21,7 @@ DayOrbit dayOrbit(int i) {
 void Ship::teleport(int r, const V3& p, const V3& v, const Q& q, double at) {
   if (r) goHome(0); // the planets are all at the Sun
   atEdge = false; ref = r; pos = p; vel = v; quat = q; omega = {}; t = at; throttle = 0; landed = false; crashed.clear(); hull = 100; skin = 280; heat = 0; cruiseSpeed = 0; still = 0;
-  mode = Mode::Main; hold = Hold::Steady; keep.reset(); carried = {}; events.clear(); ride = {}; bool real = sys.real; sys = {}; sys.real = real;
+  mode = Mode::Main; hold = Hold::Steady; keep.reset(); carried = {}; events.clear(); ride = {}; glide.reset(); guided = false; bool real = sys.real; sys = {}; sys.real = real;
   sky.t = NAN; sky.update(t); measure(); gear = gearDown ? 1 : 0;
 }
 
@@ -42,7 +42,11 @@ void Ship::measure() {
   a.g = gravity(ref, pos, sky).len();
 }
 
-double Ship::cruiseFloor(int i) const { const Body& b = BODIES[i]; return b.air ? b.air->top * (b.kind == Kind::Gas ? .6 : 1) : b.radius < 5e5 ? 1500 : 12000; }
+double Ship::orbitFloor(int i) const { const Body& b = BODIES[i]; return b.air ? b.air->top * (b.kind == Kind::Gas ? .6 : 1) : b.radius < 5e5 ? 1500 : 12000; }
+double Ship::cruiseFloor(int i) const { // the autopilot goes down to where the air gets thick, but stays above the mountains
+  static const std::vector<double> LOW = [] { std::vector<double> l; for (int k = 0; k < N_BODIES; k++) { double h = 0; if (const Body& b = BODIES[k]; b.air && b.kind == Kind::Rock) { h = 25000; while (h < b.air->top && airAt(k, h).density > 1) h += 500; } l.push_back(h); } return l; }();
+  double top = orbitFloor(i); return guided && LOW[i] > 0 ? std::min(top, LOW[i]) : top;
+}
 std::string Ship::canCruise() const {
   if (landed) return "Take off first.";
   if (body().open()) return "";
@@ -61,7 +65,7 @@ std::string Ship::setMode(Mode m) {
     cruiseSpeed = std::max(100., vel.len());
   }
   if (m == Mode::Hover && around.alt > std::max(120000., body().radius * .35)) return std::string("Too high to hover. Come closer to ") + body().name + ".";
-  bool was = light(); keep.reset(); ride = {}; mode = m; throttle = 0;
+  bool was = light(); keep.reset(); glide.reset(); ride = {}; mode = m; throttle = 0;
   if (was) leaveCruise();
   events.push_back({Event::ModeChange, 0}); return "";
 }
@@ -79,9 +83,9 @@ void Ship::leaveCruise() {
 
 bool Ship::quiet(const Commands& c) const { return throttle == 0 && c.lift == 0 && c.side == 0 && !c.boost && mode == Mode::Main && around.density < 1e-10 && around.agl > 4000; }
 
-void Ship::step(double real, double warp, Commands c) {
-  double dt = real * warp; events.clear(); carried = {}; double wasInside = around.inside;
-  gear += clamp((gearDown ? 1 : 0) - gear, -real / 2.2, real / 2.2);
+void Ship::step(double dt, Commands c) {
+  events.clear(); carried = {}; double wasInside = around.inside;
+  gear += clamp((gearDown ? 1 : 0) - gear, -std::abs(dt) / 2.2, std::abs(dt) / 2.2);
   if (!crashed.empty()) { fx.boost = false; return; }
   if (sys.real) { // empty tanks and hot coolant hold the engines back
     if (sys.fuel <= 0) { throttle = 0; c.boost = false; c.lift = std::min(c.lift, 0.); }
@@ -90,10 +94,10 @@ void Ship::step(double real, double warp, Commands c) {
   fx.boost = c.boost;
   if (keep && (throttle > .02 || c.lift != 0 || c.side != 0 || c.boost || mode != Mode::Main)) { keep.reset(); events.push_back({Event::Adrift, 0}); }
   if (landed) parked(dt, c);
-  else if (keep) { turn(real, c); circle(dt); }
-  else if (light()) cruise(real, warp, c);
+  else if (keep) { swing(dt, c); circle(dt); }
+  else if (light()) cruise(dt, c);
   else {
-    turn(real, c);
+    swing(dt, c);
     if (quiet(c) && dt > .05) coast(dt);
     else {
       double h = around.agl < 60 ? 1. / 240 : 1. / 100, t0 = t; int n = std::max(1, (int)std::ceil(dt / h));
@@ -147,6 +151,9 @@ void Ship::changeStar() { // between the stars: measure from the nearest one
 
 // ---- turning ----------------------------------------------------------------------------------------------
 
+void Ship::swing(double dt, const Commands& c) { // turns in small steps, and by hand never so fast that nobody could steer
+  bool hands = std::abs(c.pitch) + std::abs(c.yaw) + std::abs(c.roll) > .02; double all = std::min(std::abs(dt), hands ? .4 : 4.); int n = std::max(1, (int)std::ceil(all * 30 - .01)); for (int i = 0; i < n; i++) turn(all / n, c);
+}
 void Ship::turn(double dt, const Commands& c) {
   bool hands = std::abs(c.pitch) + std::abs(c.yaw) + std::abs(c.roll) > .02, assist = true; V3 goal{c.pitch * SPIN.x, -c.yaw * SPIN.y, -c.roll * SPIN.z};
   if (!hands) {
@@ -159,13 +166,14 @@ void Ship::turn(double dt, const Commands& c) {
     V3 u = quat.inv() * around.up; double bank = c.yaw * .3 * clamp(around.vSurf / 60, 0, 1);
     goal.z = clamp((std::atan2(-u.x, u.y) - bank) * 2.2, -1, 1);
   }
-  for (int i = 0; i < 3; i++) { double max = TWIST[i] * dt, d = hands || assist ? clamp(goal[i] - omega[i], -max, max) : 0; omega[i] += d; fx.rcs[i] = max > 0 ? d / max : 0; }
+  for (int i = 0; i < 3; i++) { double max = TWIST[i] * (guided ? 3 : 1) * dt, d = hands || assist ? clamp(goal[i] - omega[i], -max, max) : 0; omega[i] += d; fx.rcs[i] = max > 0 ? d / max : 0; }
   double w = omega.len(); if (w > 1e-7) quat = (quat * Q::axis(omega / w, w * dt)).unit();
 }
 // Turn rates that swing the nose onto a direction and stop there.
 void Ship::aim(const V3& dir, V3& out, const V3* up) const {
   V3 d = quat.inv() * dir; double off = std::acos(clamp(-d.z, -1, 1)), side = std::hypot(d.x, d.y);
-  auto rate = [](double e, double acc, double max) { return sgn(e) * std::min({max, std::sqrt(2 * acc * .55 * std::abs(e)), std::abs(e) * 2.6}); };
+  double k = guided ? 3 : 1, fast = guided ? 2 : 1, near = guided ? 5 : 2.6; // the autopilot swings the ship round faster
+  auto rate = [&](double e, double acc, double max) { return sgn(e) * std::min({max * fast, std::sqrt(2 * acc * k * .55 * std::abs(e)), std::abs(e) * near}); };
   double px = side > 1e-6 ? d.y / side * off : off > 1 ? off : 0, py = side > 1e-6 ? -d.x / side * off : 0;
   out = {rate(px, TWIST.x, SPIN.x), rate(py, TWIST.y, SPIN.y), 0};
   if (up && off < .5) { V3 u = quat.inv() * *up; out.z = rate(std::atan2(-u.x, u.y), TWIST.z, SPIN.z * .6); }
@@ -184,6 +192,25 @@ std::optional<V3> Ship::holdDirection() const {
     case Hold::Target: return targetDir;
     default: return {};
   }
+}
+
+// ---- the landing computer ----------------------------------------------------------------------------------
+
+// The speed over the ground that brings the ship to its spot soonest: fast for as long as possible, then one strong and even push that ends at the wheels.
+V3 Ship::guide(const V3& rel, V3& brake) const {
+  constexpr double DOWN = 90, SOFT = 55, ACROSS = 60, EASY = 50, SLOPE = .35; const V3& up = around.up; brake = {};
+  if (glide->up) return up * std::min(6000., hottest(1.5e5));
+  double h = std::max(0., around.agl - SHIP_REST), d = 0, out = 0; V3 way;
+  if (glide->spot) { way = flat(sky.rot[ref] * *glide->spot, up) * pos.len(); d = way.len(); way *= 1 / std::max(d, 1e-9); }
+  double low = h < 1.5 && d < 12 ? 0 : clamp(SLOPE * (d - 4), 0, 4500), climbs = low > 0 && low < 4500 ? SLOPE : 0; // stays above a slope that leads down to the spot
+  if (d > .2) {
+    out = slowTo(d, ACROSS, EASY) * clamp(h - .4, 0, 1); if (low > 3) out *= clamp(h / (low * .4), 0, 1);
+    if (d > 300) out *= clamp((dot(flat(forward(), up).unit(), way) - .4) * 2, .1, 1); // nose first
+  }
+  double gap = h - low, fall = slowTo(gap, DOWN, SOFT), vz = (gap > 0 ? -.7 - fall : slowTo(-gap, ACROSS, EASY)) - climbs * out;
+  V3 want = way * out + up * vz; double v = want.len(), steep = v > 1 ? clamp(-vz / v, 0, 1) : 0, top = hottest(1.5e5 + 3e5 * steep * steep); // flat to the wind the dark belly takes more heat
+  brake = up * (clamp(-dot(rel, up) - climbs * out, 0, fall) * DOWN / (SOFT + fall)) - way * (clamp(dot(rel, way), 0, out) * ACROSS / (EASY + out));
+  return v > top ? want * (top / v) : want;
 }
 
 // ---- engines, air and ground ---------------------------------------------------------------------------------
@@ -209,8 +236,10 @@ void Ship::push(double dt, const Commands& c, bool full, double at) {
     double down = dot(want, up) + vz, floor = -(.9 + std::max(0., agl - SHIP_REST) * .42);
     if (down < floor) vz += floor - down; // always arrives softly
     want += up * vz;
-    bool idle = throttle < .02 && c.lift <= 0 && c.side == 0 && agl < SHIP_REST + .35;
-    V3 need = (want - rel) * (idle ? 0 : 1.7); double lim = HOVER_PUSH * (1 + std::min(2., limit() / 500)) * kick;
+    V3 brake; if (glide) want = guide(rel, brake);
+    bool idle = throttle < .02 && c.lift <= 0 && c.side == 0 && agl < SHIP_REST + .35 && (!glide || dot(want, up) < 0);
+    V3 need = (want - rel) * (idle ? 0 : glide ? 3 : 1.7); if (!idle) need += brake; double lim = glide ? 115 : HOVER_PUSH * (1 + std::min(2., limit() / 500)) * kick;
+    if (glide && need.len() > lim) { double most = glide->up || dot(rel, up) < -30 ? lim : lim * .65, lift = clamp(dot(need, up), -most, most); V3 side = flat(need, up); need = up * lift + side * (std::min(side.len(), std::sqrt(lim * lim - lift * lift)) / std::max(side.len(), 1e-9)); } // stopping before the ground comes first
     if (need.len() > lim) need = need.unit() * lim;
     if (idle) need -= up * (.6 + a.g * .35);
     felt = need - g0;
@@ -316,9 +345,10 @@ std::vector<V3> Ship::predict(double seconds, int steps, bool& hits) const {
 
 // ---- light drive --------------------------------------------------------------------------------------------------
 
-void Ship::cruise(double real, double warp, const Commands& c) {
-  turn(real, c); int n = std::max(1, (int)std::ceil(warp)); double dt = real * warp / n;
+void Ship::cruise(double all, const Commands& c) {
+  int n = std::max(1, (int)std::ceil(all * 30 - .01)); double dt = all / n;
   for (int i = 0; i < n; i++) {
+    turn(dt, c);
     V3 nose = forward(), here = pos + sky.pos[ref]; double kick = c.boost ? BOOST : throttle, lim = INF; limitedBy = -1;
     for (int j = 0; j < N_BODIES; j++) { // slows down near worlds by itself, less when you fly away from them
       const Body& b = BODIES[j]; V3 d = here - sky.pos[j]; double l = d.len(), gap = l - b.radius, away = dot(d, nose) / std::max(l, 1.), hold = react() * (away > 0 ? 1 - .72 * away : 1);
@@ -329,13 +359,13 @@ void Ship::cruise(double real, double warp, const Commands& c) {
       double out = dot(far.unit(), nose), left = REACH * LIGHT_YEAR - far.len(), cap = out > .02 ? std::max(0., left / react() / out) : INF; bool was = atEdge; if (cap < lim) { lim = cap; limitedBy = EDGE; } atEdge = out > .02 && left < .05 * LIGHT_YEAR; if (atEdge && !was) events.push_back({Event::Edge, 0});
     } else atEdge = false;
     double want = limit() * kick, goal = std::max(1., std::min(want, lim * (c.boost ? BOOST : 1))); if (want <= lim) limitedBy = -1;
-    cruiseSpeed = std::max(1., cruiseSpeed) * std::pow(goal / std::max(1., cruiseSpeed), ease(goal > cruiseSpeed ? 1.5 : 3.2, dt)); // equal ratios feel equally smooth
+    cruiseSpeed = std::max(1., cruiseSpeed) * std::pow(goal / std::max(1., cruiseSpeed), ease((goal > cruiseSpeed ? 1.5 : 3.2) * (guided ? 2.6 : 1), dt)); // equal ratios feel equally smooth
     if (goal <= 1.01 && cruiseSpeed < 30) cruiseSpeed = 0;
     vel = nose * cruiseSpeed; pos += (vel + ride) * dt; t += dt;
     double floor = body().radius + cruiseFloor(ref) * .8;
     if (!body().open() && pos.len() < floor) { pos = pos.unit() * floor; sky.update(t); measure(); mode = Mode::Main; throttle = 0; leaveCruise(); events.push_back({Event::ModeChange, 1}); break; }
   }
-  sys.load += ease(3, real) * (.25 + .45 * throttle - sys.load); fx.main += (clamp(.4 + .5 * throttle, 0, 1) - fx.main) * .1; fx.lift *= .9; gForce *= .9; dynamic = 0;
+  sys.load += ease(3, all) * (.25 + .45 * throttle - sys.load); fx.main += (clamp(.4 + .5 * throttle, 0, 1) - fx.main) * .1; fx.lift *= .9; gForce *= .9; dynamic = 0;
 }
 
 // ---- heat, machinery and damage ---------------------------------------------------------------------------------------

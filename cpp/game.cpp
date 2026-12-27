@@ -3,7 +3,8 @@
 #include <sstream>
 #include <strings.h>
 
-const std::vector<double> WARPS = {1, 2, 5, 10, 50, 100, 1000, 10000, 100000, 1000000}; const double FIRST = secondsFromDate(1900, 1, 1), LAST = secondsFromDate(2100, 1, 1);
+const std::vector<double> WARPS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 150, 200, 300, 500, 1000, 2000, 5000, 10000, 100000, 1000000}; static const int FLIGHT = 22; // up to this one the whole flight can run faster, engines and autopilot too
+ const double FIRST = secondsFromDate(1900, 1, 1), LAST = secondsFromDate(2100, 1, 1);
 const char *const MODE_NAME[MODES] = {"Hover", "Main engines", "Light drive", "Faster light drive", "Super light drive", "Star drive"}, *const MODE_SHORT[MODES] = {"Hover", "Main", "Light", "Faster", "Super", "Star"};
 const char *const HOLD_NAME[8] = {"Steady", "Level with the horizon", "Along your path", "Against your path", "At the target", "Away from the world", "At the world", "Free spin"};
 static double clockNow() { return secondsFromUnix((double)std::time(nullptr)); }
@@ -71,7 +72,7 @@ void Game::begin(const Start& start, const Mission* m) {
 void Game::arriveAt(const Start& p, double t) { // puts the ship at any place on any world
   Ship& s = ship; int i = p.body; const Body& B = BODIES[i]; bool open = B.open(); sky.update(t); V3 dir = dirFromLatLon(p.lat, p.lon), north = flat(V3{0, 1, 0}, dir); if (north.len2() < 1e-8) north = {1, 0, 0};
   const Q& rot = sky.rot[i]; V3 up = rot * dir, f = rot * cross(north.unit(), dir); double y = dir.y, edge = B.radius / std::sqrt(1 - y * y + y * y / sq(B.squash ? B.squash : 1));
-  double r = p.how == Start::Inside ? std::max(edge * (1 - p.depth), B.radius * .0002) : p.how == Start::Orbit ? B.radius + std::max(s.cruiseFloor(i) * 1.5, B.radius * (B.kind == Kind::Star ? .8 : open ? .5 : .12)) : edge + (open ? (B.kind == Kind::Star ? .05 * B.radius : B.air->scaleHeight * 1.5) : 5000);
+  double r = p.how == Start::Inside ? std::max(edge * (1 - p.depth), B.radius * .0002) : p.how == Start::Orbit ? B.radius + std::max(s.orbitFloor(i) * 1.5, B.radius * (B.kind == Kind::Star ? .8 : open ? .5 : .12)) : edge + (open ? (B.kind == Kind::Star ? .05 * B.radius : B.air->scaleHeight * 1.5) : 5000);
   V3 pos = up * r, v = p.how == Start::Orbit ? f * std::sqrt(B.gm / r) : cross(sky.omega[i], pos); s.teleport(i, pos, v, facing(f, up), t); if (p.how == Start::Orbit) { s.startKeep(false); if (open) { s.quat = facing(-up, f); s.hold = Hold::In; } } else s.mode = Mode::Hover; s.level[0] = 3; s.level[1] = 5;
 }
 void Game::quickGo(int body, double lat, double lon, Start::How how, double depth, int star) { // jumps there without flying. The date, the mission and the levels stay
@@ -144,7 +145,7 @@ double Game::rate() const { return frozen ? 0 : warp < 0 ? -WARPS[-warp - 1] : W
 void Game::pilotOff() { if (pilot.on()) { pilot.stop(); ship.throttle = 0; say("Autopilot off. You have control."); } }
 void Game::setTarget(const Target& t) { target = t; if (t) { say("Target: " + t.name + "."); sound.click(); } }
 void Game::flyTo(const Target& t) {
-  pilot.keepOrbit = settings.autoOrbit != 0; Target goal = t; target = t; warp = 0; frozen = false; double lat = 0, lon = 0; if (ship.ref == t.body) below(lat, lon); std::string no = pilot.goTo(settings.autoOrbit == 2 && t.type == Target::World && t.body ? fixedOrbit(t.body, lat, lon) : goal); if (!no.empty()) { say(no, 1); sound.bad(); } else { say("Autopilot: flying to " + goal.name + "."); sound.good(); }
+  pilot.keepOrbit = settings.autoOrbit != 0; Target goal = t; target = t; if (warp < 0 || warp > FLIGHT) warp = 0; frozen = false; double lat = 0, lon = 0; if (ship.ref == t.body) below(lat, lon); std::string no = pilot.goTo(settings.autoOrbit == 2 && t.type == Target::World && t.body ? fixedOrbit(t.body, lat, lon) : goal); if (!no.empty()) { say(no, 1); sound.bad(); } else { say("Autopilot: flying to " + goal.name + "."); sound.good(); }
 }
 std::vector<Target> Game::nearby() {
   std::vector<std::pair<double, Target>> l; if (deep()) { for (int k = 0; k < (int)STARS.size(); k++) if (k != ship.sky.home || ship.pos.len() > 1000 * AU) { Target t = starTarget(k); l.push_back({reach(t), t}); } } else for (int i = 0; i < N_BODIES; i++) if (i != ship.ref) { Target t = bodyTarget(i); l.push_back({reach(t), t}); } if (ship.ref == EARTH) l.push_back({reach(stationTarget()), stationTarget()});
@@ -156,13 +157,14 @@ double Game::bearing(const Target& t, V3& out) { if (t.type == Target::Station) 
 double Game::closing() const { return ship.mate ? (ship.vel - ship.mate->vel).len() : 1e9; }
 double Game::dockGap() const { return ship.mate && built ? (built->quat * DOCK + ship.mate->pos - ship.pos).len() : 1e9; }
 int Game::topWarp(const Commands& c) {
-  Ship& s = ship; int most = (int)WARPS.size() - 1; if (s.landed || (s.keep && !pilot.on())) return most; if (s.light()) return 3; if (!s.quiet(c)) return s.around.agl < 2000 || pilot.on() ? 1 : 2;
-  double r = s.pos.len(), slow = std::sqrt(r * r * r / s.body().gm), fall = s.around.climb < 0 ? s.around.agl / -s.around.climb : 1e12; int i = 0; while (i < most && WARPS[i + 1] < std::min(slow * 3, fall / 2)) i++; return i;
+  Ship& s = ship; int most = (int)WARPS.size() - 1; if (pilot.on()) return FLIGHT; if (s.landed || s.keep) return most; if (s.light() || s.mode == Mode::Hover) return FLIGHT;
+  bool quiet = s.quiet(c); if (!quiet) most = FLIGHT; // falling by hand: always two seconds left to pull up
+  double r = s.pos.len(), slow = quiet ? std::sqrt(r * r * r / s.body().gm) : 1e12, fall = s.around.climb < 0 ? s.around.agl / -s.around.climb : 1e12; int i = 0; while (i < most && WARPS[i + 1] < std::min(slow * 3, fall / 2)) i++; return i;
 }
 void Game::setWarp(int i) {
   Ship& s = ship; int top = topWarp(commands()), n = clampv(i, -(int)WARPS.size(), (int)WARPS.size() - 1); bool back = s.landed || (s.keep && !pilot.on()); frozen = false;
   if (n < 0 && !back) { say("Time runs backwards only while you are landed or in an auto orbit.", 1); warp = std::max(warp, 0); return; }
-  if (n > top && n > warp) { say(top == 0 ? "Time can only run faster while you coast." : fmt("Time can run up to %s times faster here.", number(WARPS[top]).c_str()), 1); warp = std::min(warp, top); } else { warp = n; sound.click(); }
+  if (n > top && n > warp) { say(top == 0 ? "Too close to the ground to run time faster." : fmt("Time can run up to %s times faster here.", number(WARPS[top]).c_str()), 1); warp = std::min(warp, top); } else { warp = n; sound.click(); }
 }
 Commands Game::commands() const { Commands c = hands; if (settings.invertPitch) c.pitch = -c.pitch; return c; }
 
@@ -170,16 +172,26 @@ Commands Game::commands() const { Commands c = hands; if (settings.invertPitch) 
 
 void Game::frame(double raw) {
   double dt = clamp(raw, .001, .1); now += dt; if (raw < 3) pace(raw); Ship& s = ship; bool live = page == Page::Flight && loading >= 1, behind = page == Page::Title || !flying; Commands cmd = commands(); double r = rate();
-  if (live || behind) world->storm += dt * (behind ? 1 : clamp(r, -20, 20));
+  if (live || behind) world->storm += dt * (behind ? 1 : clamp(r, -60, 60));
   if (live && frozen) elapsed += dt; else if (live) {
     bool touched = std::abs(cmd.pitch) + std::abs(cmd.yaw) + std::abs(cmd.roll) + std::abs(cmd.lift) + std::abs(cmd.side) + std::abs(cmd.throttle) > .15 || cmd.boost; if (cmd.brake) { if (pilot.on()) pilotOff(); s.throttle = 0; } if (pilot.on() && touched) pilotOff();
-    if (pilot.on()) { cmd = {}; pilot.update(cmd); if (!pilot.on() && !pilot.message.empty()) { say(pilot.message, 2); sound.good(); } } else if (cmd.throttle) s.throttle = clamp(s.throttle + cmd.throttle * dt * .75, 0, 1);
-    if (target) { V3 d; bearing(target, d); s.targetDir = d; } else s.targetDir.reset();
-    int top = topWarp(cmd); if (warp > top) { warp = top; if (top < 2) say("Time is back to normal."); } if (warp < 0 && !s.landed && !s.keep) warp = 0;
+    if (!pilot.on() && cmd.throttle) s.throttle = clamp(s.throttle + cmd.throttle * dt * .75, 0, 1);
+    int top = topWarp(cmd); if (warp > top) { warp = top == FLIGHT ? 0 : top; if (!warp) say("Time is back to normal."); } if (warp < 0 && ((!s.landed && !s.keep) || pilot.on())) warp = 0;
     if (s.t + dt * r * 2 > LAST || s.t + dt * r * 2 < FIRST) { warp = 0; say("The planets are only worked out for the years 1900 to 2100.", 1); }
-    s.step(dt, rate(), cmd); orbit.frame = (s.carried * orbit.frame).unit(); findMate(); hear(); elapsed += dt; follow(dt); if (now - pathAt > .5) lookAhead();
-  } else if (behind) { s.step(dt, 6, cmd); orbit.yaw += dt * .012; }
+    fly(dt, cmd); follow(dt); if (now - pathAt > .5) lookAhead();
+  } else if (behind) { s.step(dt * 6, cmd); orbit.yaw += dt * .012; }
   camera(dt, live); draw(dt, live, cmd); if (loading < 1) prepare(); dim = std::min(1., dim + (loading >= 1 ? dt * 1.4 : 0)); world->pools.drain(loading < 1 ? .05 : clamp(raw * .1, .003, .03)); // a slow phone takes in more ground in each picture
+}
+// Moves the ship. Faster time is a timelapse of everything: the same small steps, only more of them in each picture, so the ship and the autopilot fly exactly as at normal speed.
+void Game::fly(double dt, Commands& cmd) {
+  Ship& s = ship; bool drift = !pilot.on() && (s.landed || s.keep || s.quiet(cmd)); double r = rate(); if (pilot.on() && pilot.phase >= Autopilot::Descend && !s.landed && s.around.agl < 2500) r = std::min(r, 10.); // the last seconds of a landing stay visible, and the ground has time to load
+  double all = dt * r, t0 = platform::now(); int n = drift || r <= 0 ? 1 : std::max(1, (int)std::ceil(all * 30 - .5)); const int speed = warp;
+  for (int i = 0; i < n && warp == speed; i++) {
+    if (pilot.on()) { cmd = {}; pilot.update(cmd); if (!pilot.on()) { warp = 0; if (!pilot.message.empty()) { say(pilot.message, 2); sound.good(); } } }
+    if (target) { V3 d; bearing(target, d); s.targetDir = d; } else s.targetDir.reset();
+    s.step(all / n, cmd); orbit.frame = (s.carried * orbit.frame).unit(); findMate(); hear(); elapsed += std::abs(all / n);
+    if (i % 16 == 15 && platform::now() - t0 > .014) break; // a slow phone falls behind instead of stopping
+  }
 }
 void Game::lookAhead() { // where the ship goes from here with the engines off
   pathAt = now; Ship& s = ship; bool show = settings.trajectory && !s.landed && !s.light() && !s.keep && s.crashed.empty() && !s.around.depth && s.mode == Mode::Main && s.around.alt > 3000; path.clear(); if (!show) return;
@@ -190,12 +202,12 @@ void Game::pace(double dt) { // keeps the picture smooth: draws fewer pixels whe
   fps = lerp(fps, 1 / std::max(dt, .001), .05); double goal = settings.rate ? settings.rate : 60; slow = dt > 1 / (goal * .63) ? slow + 1 : dt < 1 / (goal * .92) ? slow - .4 : slow * .98; double& k = world->autoScale; if (!settings.adapt) { k = 1; slow = 0; return; }
   if (slow > 45) { k = std::max(.45, k * .88); slow = 0; } if (slow < -260) { k = std::min(1., k * 1.08); slow = 0; }
 }
-void Game::findMate() { Ship& s = ship; if (s.ref != EARTH) { s.mate.reset(); return; } V3 p, v; stationAt(s.t, p, v); double d = (p - s.pos).len(); if (d < 6000 || (pilot.on() && pilot.goal.type == Target::Station && d < 7e6)) s.mate = Ship::Mate{p, v}; else s.mate.reset(); }
+void Game::findMate() { Ship& s = ship; if (s.ref != EARTH) { s.mate.reset(); return; } V3 p, v; stationAt(s.t, p, v); double d = (p - s.pos).len(); if (d < 6000 || (pilot.on() && pilot.goal.type == Target::Station)) s.mate = Ship::Mate{p, v}; else s.mate.reset(); }
 void Game::hear() {
   Ship& s = ship; const char* name = s.body().name; int ms = 0;
   for (auto& e : s.events) switch (e.type) {
     case Event::Touchdown: sound.thump(e.value / 6); ms = 40; if (e.value > 9 && !s.invincible) say(fmt("Hard landing: %.1f m/s.", e.value), 1); break; case Event::Scrape: sound.thump(.6); ms = 30; break;
-    case Event::ModeChange: if (e.value == 1) { say(std::string("Light drive off: too close to ") + name + ". You are in orbit.", 1); pilot.stop(); } break;
+    case Event::ModeChange: if (e.value == 1 && !pilot.on()) { say(std::string("Light drive off: too close to ") + name + ". You are in orbit.", 1); } break;
     case Event::Enter: say(e.value ? (s.ref ? std::string("Entering ") + name + ". There is no ground: you can fly on to the core." : "Entering " + star() + ". Your ship cannot burn: you can fly on to the core.") : "You are back outside " + (s.ref ? name : star()) + ".", 2); break;
     case Event::NewStar: say(std::string("The nearest star is now ") + (s.sky.home ? name : "the Sun") + "."); break; case Event::Edge: say(fmt("This is as far as the ship can go: %g light-years from the Sun.", REACH), 1); if (pilot.on()) pilotOff(); break;
     case Event::Adrift: say("Auto orbit off. You have control."); break; case Event::Heat: if (now - warned > 1.2) { warned = now; sound.alarm(); say("The hull is burning. Turn the belly towards the flow.", 1); } break;
@@ -204,7 +216,7 @@ void Game::hear() {
   }
   if (ms && settings.buzz) platform::buzz(ms); const Around& A = s.around;
   if (!pilot.on() && !s.landed && !s.light() && A.climb < -12 && A.agl / -A.climb < 7 && A.agl < 4000 && now - warned > .9) { warned = now; sound.alarm(); say("Ground ahead: pull up.", 1); }
-  if (s.mode == Mode::Hover && !s.landed) { if (A.agl < 45 && A.climb < 0 && A.vSurf < 60 && !s.gearDown) s.gearDown = true; else if (A.agl > 90 && A.vSurf > 60 && s.gearDown) s.gearDown = false; } else if (s.mode != Mode::Hover && s.gearDown && A.agl > 600) s.gearDown = false; // wheels look after themselves
+  if (pilot.on()) {} else if (s.mode == Mode::Hover && !s.landed) { if (A.agl < 45 && A.climb < 0 && A.vSurf < 60 && !s.gearDown) s.gearDown = true; else if (A.agl > 90 && A.vSurf > 60 && s.gearDown) s.gearDown = false; } else if (s.mode != Mode::Hover && s.gearDown && A.agl > 600) s.gearDown = false; // wheels look after themselves
   if (lostAt && now > lostAt) { lostAt = 0; go(Page::Lost); }
 }
 bool Game::stepDone(const std::string& id, int n) {
@@ -235,7 +247,7 @@ void Game::camera(double dt, bool live) {
     if (z) O.dist = clamp(O.dist * std::pow(1.14, z), 19, 320); if (dx || dy) { O.yaw -= dx * .0052; O.pitch = clamp(O.pitch + dy * .0045, -1.45, 1.5); O.idle = 0; } else O.idle += dt;
     if (live && O.idle > 5 && !s.landed && (s.throttle > .02 || A.vSurf > 15) && !look.drag) { O.yaw = std::atan2(std::sin(O.yaw), std::cos(O.yaw)) * (1 - ease(.7, dt)); O.pitch += (.16 - O.pitch) * ease(.7, dt); } // settle behind the ship again once it is under way
     V3 f = s.forward(), fl = flat(f, A.up); double high = s.body().open() ? std::max(0., A.alt) : A.agl, lev = fl.len2() > .02 && !s.light() ? clamp(s.landed || s.mode == Mode::Hover ? 1.2 - high / 90000 : .75 - high / 40000, 0, 1) : 0; Q q = s.quat; // near the ground the horizon stays level; in space the camera turns with the ship
-    if (lev > 0) q = Q::slerp(q, facing(mix(fl.unit(), f, s.mode == Mode::Hover || s.landed ? 0 : .8).unit(), A.up), lev); O.frame = Q::slerp(O.frame, q, snap > 0 ? 1 : ease(s.light() ? 5 : 3.6, dt));
+    if (lev > 0) q = Q::slerp(q, facing(mix(fl.unit(), f, s.mode == Mode::Hover || s.landed ? 0 : .8).unit(), A.up), lev); O.frame = Q::slerp(O.frame, q, snap > 0 ? 1 : ease(s.light() ? 5 : 3.6, dt * (live ? clamp(rate(), 1, 4) : 1)));
     double cp = std::cos(O.pitch); V3 off = O.frame * (V3{std::sin(O.yaw) * cp, std::sin(O.pitch), std::cos(O.yaw) * cp} * O.dist), up = O.frame * V3{0, 1, 0}, at = s.pos + up * (O.dist * .07); c.pos = at + off;
     Surface* surf = world->surface(s.ref); Ground g; if (surf && A.agl < 3000 && surf->groundAt(s.toBody(c.pos), g, false) >= 0) { double r = c.pos.len(), low = s.body().radius + g.h + 1.6; if (r < low) c.pos *= low / r; } // never under the ground
     c.quat = facing((at - c.pos).unit(), up); c.fov = settings.fov * (s.light() ? 1 + .16 * clamp(std::log10(std::max(1., s.cruiseSpeed / 1e6)) / 3.5, 0, 1.4) : 1);
@@ -255,7 +267,7 @@ void Game::draw(double dt, bool live, const Commands& cmd) {
   built->update(W, s.sky, s.t, now); rocks->update(W, s.ref, s.sky.rot[s.ref], A.agl); W.final.set("uBlur", scoped ? scope.blur() : 0.); W.final.set("uDim", dim * dim * (3 - 2 * dim)); double hot = clamp((s.skin - 900) / 1300, 0, 1.3) * (s.heat > 2e4 ? 1 : 0); W.final.v["uHeat"].f[3] = view == View::Cockpit ? hot * .8 : 0;
   bool low = s.groundKnown && A.agl < 40 && s.body().kind == Kind::Rock && !s.landed; V3 vel = s.light() ? s.vel : s.mate ? s.vel - s.mate->vel : A.surfaceVel; W.blind = loading < 1;
   W.render(s.sky, dt, now, snap > 0, rel, [&] {
-    V3 t = W.groundTint, l = W.sunHere * W.energyHere; Glow::State g{now, live ? dt : 0, s.fx.main, s.fx.lift, s.fx.boost, s.light(), s.mode, A.pressure, hot, s.quat.inv() * A.surfaceVel.unit(), vel, live && !frozen && !scoped && (s.light() || s.mate || A.agl < 12000 || A.density > 1e-4) ? vel.len() : 0, !inside && !gone, (.25 + .75 * clamp(W.sunHere.y, 0, 1)) * (s.light() ? .6 : .4), blast, rel, low, A.up, rel - A.up * A.agl, V3{t.x * l.x, t.y * l.y, t.z * l.z} * .32, A.agl, built->onPad(s.ref, s.toBody(s.pos)) ? .12 : 1.};
+    V3 t = W.groundTint, l = W.sunHere * W.energyHere; Glow::State g{now, live ? dt * clamp(rate(), 0, 4) : 0, s.fx.main, s.fx.lift, s.fx.boost, s.light(), s.mode, A.pressure, hot, s.quat.inv() * A.surfaceVel.unit(), vel, live && !frozen && !scoped && (s.light() || s.mate || A.agl < 12000 || A.density > 1e-4) ? vel.len() : 0, !inside && !gone, (.25 + .75 * clamp(W.sunHere.y, 0, 1)) * (s.light() ? .6 : .4), blast, rel, low, A.up, rel - A.up * A.agl, V3{t.x * l.x, t.y * l.y, t.z * l.z} * .32, A.agl, built->onPad(s.ref, s.toBody(s.pos)) ? .12 : 1.};
     glow->draw(W, model->matrix, s.pos, s.quat, g);
   }, nullptr);
   sunSeen = W.sunSeen(rel); if (blast > 0) blast = std::max(0., blast - dt / 2.2); if (snap > 0) snap--;
