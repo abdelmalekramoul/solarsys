@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { memo } from './memo.ts';
 import { clamp } from '../core/constants.ts';
 import { distance, duration } from '../core/format.ts';
@@ -19,14 +19,22 @@ const letGo = (e: Event) => (e.currentTarget as HTMLElement).blur();
 
 const rateText = (g: Game) => { const r = g.warp < 0 ? -WARPS[-g.warp - 1] : WARPS[g.warp]; return `${r < 0 ? '−' : ''}${Math.abs(r).toLocaleString('en')}×`; };
 
+/** A tap is one step. Holding the button runs through the speeds. */
+function StepButton({ g, act, title, label, children }: { g: Game; act: 'warpUp' | 'warpDown'; title: string; label: string; children: string }) {
+  const timer = useRef(0), ran = useRef(false), stop = () => { clearTimeout(timer.current); };
+  useEffect(() => stop, []);
+  const start = () => { ran.current = false; stop(); const next = () => { const was = g.warp; ran.current = true; g.act(act); if (g.warp !== was) timer.current = window.setTimeout(next, 110); }; timer.current = window.setTimeout(next, 450); };
+  return <button onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onClick={() => { if (!ran.current) g.act(act); ran.current = false; }} title={title} aria-label={label}>{children}</button>;
+}
+
 /** The clock: slower, pause, faster, and a click on the date to choose another one. */
 export function Clock({ g }: { g: Game }) {
   return <div class={`clock${g.frozen || g.warp ? ' changed' : ''}`}>
     <div>
-      <button onClick={() => g.act('warpDown')} title="Slower, then backwards" aria-label="Slower time">−</button>
+      <StepButton g={g} act="warpDown" title="Slower, then backwards. Hold to run through the speeds" label="Slower time">−</StepButton>
       <button class="hold" onClick={() => g.act('pauseTime')} aria-label={g.frozen ? 'Start time' : 'Stop time'} title={g.frozen ? 'Start time' : 'Stop time'}>{g.frozen ? <svg viewBox="0 0 12 12"><path d="M2 1 11 6 2 11Z" /></svg> : <svg viewBox="0 0 12 12"><path d="M2 1h3v10H2zM7 1h3v10H7z" /></svg>}</button>
-      <b>{g.frozen ? 'Stopped' : rateText(g)}</b>
-      <button onClick={() => g.act('warpUp')} title="Faster" aria-label="Faster time">+</button>
+      <button class="rate" onClick={() => { g.panel = g.panel === 'time' ? null : 'time'; g.refresh(); }} title="All speeds"><b>{g.frozen ? 'Stopped' : rateText(g)}</b></button>
+      <StepButton g={g} act="warpUp" title="Faster. Hold to run through the speeds" label="Faster time">+</StepButton>
     </div>
     <button class="date" onClick={() => { g.panel = g.panel === 'time' ? null : 'time'; g.refresh(); }} title="Choose a date">{formatDate(g.ship.t)}</button>
   </div>;
@@ -35,14 +43,15 @@ export function Clock({ g }: { g: Game }) {
 const STEPS: [string, number][] = [['1 hour', 3600], ['1 day', 86400], ['30 days', 86400 * 30], ['1 year', 86400 * 365.25]];
 export function TimePanel({ g }: { g: Game }) {
   const s = g.ship, still = s.landed || !!s.keep, text = dateFromSeconds(s.t).toISOString().slice(0, 16);
-  const speeds = (still ? [-10000, -100] : []).concat([1, 10, 100, 1000, 10000, 100000, 1000000]);
+  const speeds = still ? [...WARPS, -1, -10, -100, -1000, -10000, -100000] : WARPS;
   return <aside class="panel time">
     <header><h2>Time</h2><Close g={g} /></header>
-    <label class="line">Date and time, UTC<input type="datetime-local" min="1900-01-01T00:00" max="2099-12-31T23:59" value={text} onChange={e => { const d = new Date(e.currentTarget.value + 'Z'); if (!Number.isNaN(d.getTime())) g.setTime(secondsFromDate(d)); letGo(e); }} /></label>
-    <div class="jumps">{STEPS.map(([n, d]) => <span><button class="small" onClick={() => g.setTime(s.t - d)} aria-label={`Back ${n}`}>−</button>{n}<button class="small" onClick={() => g.setTime(s.t + d)} aria-label={`Forward ${n}`}>+</button></span>)}</div>
     <h3>Speed of time</h3>
     <div class="chips">{speeds.map(r => { const i = r < 0 ? -WARPS.indexOf(-r) - 1 : WARPS.indexOf(r); return <button class={`small${!g.frozen && g.warp === i ? ' on' : ''}`} onClick={() => g.setWarp(i)}>{r < 0 ? '−' : ''}{Math.abs(r).toLocaleString('en')}×</button>; })}</div>
-    <p class="hint">{still ? 'Time can run at any speed here, backwards too.' : 'Land or start an auto orbit to use every speed, backwards too.'}</p>
+    <p class="hint">{still ? 'Everything runs faster together, like a timelapse. Here time can run at any speed, backwards too.' : 'Everything runs faster together, the ship and the autopilot too, like a timelapse. Up to 100× in flight. Land or start an auto orbit for more, and backwards.'}</p>
+    <h3>Date</h3>
+    <label class="line">Date and time, UTC<input type="datetime-local" min="1900-01-01T00:00" max="2099-12-31T23:59" value={text} onChange={e => { const d = new Date(e.currentTarget.value + 'Z'); if (!Number.isNaN(d.getTime())) g.setTime(secondsFromDate(d)); letGo(e); }} /></label>
+    <div class="jumps">{STEPS.map(([n, d]) => <span><button class="small" onClick={() => g.setTime(s.t - d)} aria-label={`Back ${n}`}>−</button>{n}<button class="small" onClick={() => g.setTime(s.t + d)} aria-label={`Forward ${n}`}>+</button></span>)}</div>
     <button onClick={() => g.setTime(secondsFromDate(new Date()))}>Back to now</button>
   </aside>;
 }
@@ -52,7 +61,7 @@ const Close = ({ g }: { g: Game }) => <button class="small" onClick={() => { g.p
 /** Auto orbit: over one fixed place, or moving around the world. */
 export function OrbitPanel({ g }: { g: Game }) {
   const s = g.ship, T = g.target?.kind === 'body' && !g.target.body && !isAt(g.ship, g.target, 0) ? null : g.target, [there, setThere] = useState(false), i = there && T ? T.body : s.ref, B = BODIES[i], S = g.settings;
-  const lowest = (B.kind === 'star' ? B.radius * 0.06 : B.kind === 'gas' ? B.air!.top : s.cruiseFloor(B)) * 1.15, highest = Math.min(i ? SOI[i] * 0.5 : 3e11, B.radius * 60), span = Math.log(highest / lowest);
+  const lowest = (B.kind === 'star' ? B.radius * 0.06 : B.kind === 'gas' ? B.air!.top : s.orbitFloor(B)) * 1.15, highest = Math.min(i ? SOI[i] * 0.5 : 3e11, B.radius * 60), span = Math.log(highest / lowest);
   const [fixed, setFixed] = useState(S.autoOrbit === 'fixed'), [k, setK] = useState(() => clamp(Math.log(Math.max(s.around.alt, lowest) / lowest) / span, 0, 1)), [tilt, setTilt] = useState<Tilt>('here');
   const height = lowest * Math.exp(span * k), r = B.radius + height, day = dayOrbit(i), [lat, lon] = i === s.ref ? g.below() : [0, 0];
   const go = () => { g.enterOrbit(i, fixed ? { fixed: true, lat, lon } : { fixed: false, height, tilt }); g.panel = null; g.refresh(); };

@@ -38,7 +38,7 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 | L | Autopilot: land here |
 | F | Hold the nose along your path, against it, level, or at the target |
 | V | Outside, cockpit, nose |
-| , and . | Slower or faster time. Slower than 1× runs backwards, while landed or in auto orbit |
+| , and . | Slower or faster time: 1× to 10×, then 15× to 100× and beyond. Hold the key to run through them. Slower than 1× runs backwards, while landed or in auto orbit |
 | K | Stop time, start it again |
 | Mouse | Drag to look around, scroll to move closer |
 | Esc | Menu |
@@ -56,7 +56,9 @@ Keys are named as on an English keyboard. The game goes by the position of the k
 ## New in 2.1
 - **Two more engines.** Faster light drive (100c) and super light drive (1000c). Neptune is about a minute and a half away. The drives slow down by themselves near worlds.
 - **Telescope (B).** Choose a world or a place. It turns to the target, follows it, zooms and focuses by itself. Turn off any of the three to do it by hand.
-- **Time controller.** Stop time, run it up to a million times faster, run it backwards, or click the date to choose any day from 1900 to 2099.
+- **Time controller.** Stop time, run it up to a million times faster, run it backwards, or click the date to choose any day from 1900 to 2099. Click the speed for the whole list.
+- **Timelapse.** Faster time runs the same small steps of flight, only more of them in each picture, so the engines and the autopilot fly exactly as at normal speed. In flight it goes up to 100×. The last seconds of a landing run at no more than 10×.
+- **Quick autopilot.** About 10 seconds to Mars, 13 to Neptune, 20 to Alpha Centauri. To land, the light drive goes down to where the air gets thick, then the landing computer falls at the highest speed it can still stop from and brakes once: half a minute from an orbit around Earth, 20 seconds on the Moon.
 - **Auto orbit (O).** A moving orbit at the height you choose, or a fixed one above one place like a geostationary satellite. The autopilot can start one each time it arrives at a world.
 - **Maps with quick go (M).** Every world has its own map. Click a place, or type its latitude and longitude, and press "Go now" to be there at once: on the ground, in the air or in orbit.
 - **A living Sun.** Plasma arcs rise and fall back all over the surface, with explosions between them.

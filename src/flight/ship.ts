@@ -46,6 +46,15 @@ export type GroundFn = (body: number, p: Vector3, out: Ground) => boolean;
 /** A circle the computer holds the ship on. `fixed` turns with the world below, like a television satellite. */
 export interface Keep { fixed: boolean; natural: boolean; radius: number; place: Vector3; axis: Vector3; rate: number }
 
+/** What the landing computer does while it is on: straight up, or down to `spot` (a direction in axes that turn with the world), or straight down. */
+export interface Glide { up: boolean; spot: Vector3 | null }
+
+/** Fastest speed that still stops within `d` metres when braking with `a`. `b` makes the end soft. */
+export const slowTo = (d: number, a: number, b: number) => Math.sqrt(b * b + 2 * a * Math.max(0, d)) - b;
+
+/** How low the autopilot takes the light drive: down to where the air gets thick, but above the mountains. */
+const LOW = BODIES.map(b => (b.kind === 'rock' && b.air ? Math.min(b.air.top, Math.max(25000, b.air.scaleHeight * Math.log(Math.max(b.air.density, 1e-9)))) : 0));
+
 /** Height of a circle that turns once a day, from the centre, and whether gravity alone can hold a ship there. */
 export function dayOrbit(i: number): { radius: number; natural: boolean } {
   const b = BODIES[i], w = (Math.abs(b.spin[3]) * Math.PI) / 180 / 86400, r = Math.cbrt(b.gm / (w * w));
@@ -100,6 +109,9 @@ export class Ship {
   mate: { pos: Vector3; vel: Vector3 } | null = null;
   /** Auto orbit, while it is on. */
   keep: Keep | null = null;
+  glide: Glide | null = null;
+  /** The autopilot is flying: it is quicker than hands, and may come closer to a world. */
+  guided = false;
   /** How far the world or the orbit carried the ship round in the last step, for the camera. */
   readonly carried = new Quaternion();
   /** The light drive can ride along with a moving target. */
@@ -115,7 +127,7 @@ export class Ship {
   constructor(ground: GroundFn) { this.ground = ground; }
 
   get body() { return BODIES[this.ref]; }
-  get limit() { return LEVELS[this.mode][this.level[this.mode] - 1]; }
+  get limit() { return LEVELS[this.mode][this.level[this.mode] - 1] * (!this.guided ? 1 : this.mode === 'super' ? 20 : this.mode === 'star' ? 5 : 1); }
   get light() { return isLight(this.mode); }
   get forward() { return new Vector3(0, 0, -1).applyQuaternion(this.quat); }
   get upAxis() { return new Vector3(0, 1, 0).applyQuaternion(this.quat); }
@@ -128,7 +140,7 @@ export class Ship {
     this.atEdge = false;
     this.ref = ref; this.pos.copy(pos); this.vel.copy(vel); this.quat.copy(quat); this.omega.set(0, 0, 0); this.t = t;
     this.throttle = 0; this.landed = false; this.crashed = null; this.hullHealth = 100; this.skin = 280; this.heat = 0; this.cruiseSpeed = 0; this.still = 0;
-    this.mode = 'main'; this.hold = 'steady'; this.keep = null; this.carried.identity(); this.events.length = 0;
+    this.mode = 'main'; this.hold = 'steady'; this.keep = null; this.glide = null; this.guided = false; this.carried.identity(); this.events.length = 0;
     this.sky.t = NaN;
     this.sky.update(t);
     this.measure();
@@ -172,7 +184,12 @@ export class Ship {
     const min = this.cruiseFloor(b);
     return a.alt < min ? `Climb above ${Math.round(min / 1000)} km to use the light drive.` : null;
   }
-  cruiseFloor(b: BodyDef) { return b.air ? b.air.top * (b.kind === 'gas' ? 0.6 : 1) : b.radius < 5e5 ? 1500 : 12000; }
+  /** Lowest height for an orbit. */
+  orbitFloor(b: BodyDef) { return b.air ? b.air.top * (b.kind === 'gas' ? 0.6 : 1) : b.radius < 5e5 ? 1500 : 12000; }
+  /** Lowest height for the light drive. */
+  cruiseFloor(b: BodyDef) { return (this.guided && LOW[BODIES.indexOf(b)]) || this.orbitFloor(b); }
+  /** Speed at which the air heats the hull this much, W/m2. */
+  hottest(heat: number) { const d = this.around.density; return d > 0 ? Math.cbrt(heat / (1.74e-4 * Math.sqrt(d / 0.9))) : Infinity; }
 
   /** Returns why the change was refused, or null. */
   setMode(m: Mode): string | null {
@@ -195,6 +212,7 @@ export class Ship {
     }
     const was = this.mode;
     this.keep = null;
+    this.glide = null;
     this.ride.set(0, 0, 0);
     this.mode = m;
     this.throttle = 0;
@@ -215,21 +233,20 @@ export class Ship {
     this.vel.copy(flat.normalize()).multiplyScalar(Math.sqrt(b.gm / r));
   }
 
-  /** Moves the simulation forward. `real` is wall-clock time, `warp` how many times faster space runs. */
-  step(real: number, warp: number, cmd: Commands) {
-    const dt = real * warp;
+  /** Moves everything forward. Long steps are fine while only gravity acts; with engines on, call it often. */
+  step(dt: number, cmd: Commands) {
     this.events.length = 0;
     this.carried.identity();
     const wasInside = this.around.inside;
-    this.gear += clamp((this.gearDown ? 1 : 0) - this.gear, -real / 2.2, real / 2.2);
+    this.gear += clamp((this.gearDown ? 1 : 0) - this.gear, -Math.abs(dt) / 2.2, Math.abs(dt) / 2.2);
     this.fx.boost = cmd.boost;
     if (this.crashed) return;
     if (this.keep && (this.throttle > 0.02 || cmd.lift || cmd.side || cmd.boost || this.mode !== 'main')) { this.keep = null; this.events.push({ type: 'adrift', value: 0 }); }
     if (this.landed) this.parked(dt, cmd);
-    else if (this.keep) { this.turn(real, cmd); this.circle(dt); }
-    else if (this.light) this.cruise(real, warp, cmd);
+    else if (this.keep) { this.swing(dt, cmd); this.circle(dt); }
+    else if (this.light) this.cruise(dt, cmd);
     else {
-      this.turn(real, cmd);
+      this.swing(dt, cmd);
       if (this.quiet(cmd) && dt > 0.05) this.coast(dt);
       else {
         const h = this.around.agl < 60 || this.gear < 1 && this.around.agl < 40 ? 1 / 240 : 1 / 100, n = Math.max(1, Math.ceil(dt / h));
@@ -332,6 +349,11 @@ export class Ship {
 
   // ---- turning -------------------------------------------------------------------------------
 
+  /** Turns in small steps, and by hand never so fast that nobody could steer. */
+  private swing(dt: number, cmd: Commands) {
+    const hands = Math.abs(cmd.pitch) + Math.abs(cmd.yaw) + Math.abs(cmd.roll) > 0.02, all = Math.min(Math.abs(dt), hands ? 0.4 : 4), n = Math.max(1, Math.ceil(all * 30 - 0.01));
+    for (let i = 0; i < n; i++) this.turn(all / n, cmd);
+  }
   private turn(dt: number, cmd: Commands) {
     const hands = Math.abs(cmd.pitch) + Math.abs(cmd.yaw) + Math.abs(cmd.roll) > 0.02;
     const goal = v1.set(cmd.pitch * SHIP.spin.x, -cmd.yaw * SHIP.spin.y, -cmd.roll * SHIP.spin.z);
@@ -352,7 +374,7 @@ export class Ship {
     const f = this.fx.rcs;
     f.set(0, 0, 0);
     for (const ax of ['x', 'y', 'z'] as const) {
-      const max = SHIP.twist[ax] * dt;
+      const max = SHIP.twist[ax] * (this.guided ? 3 : 1) * dt;
       const d = hands || assist ? clamp(goal[ax] - this.omega[ax], -max, max) : 0;
       this.omega[ax] += d;
       f[ax] = max > 0 ? d / max : 0;
@@ -368,7 +390,8 @@ export class Ship {
   aim(dir: Vector3, out: Vector3, up?: Vector3) {
     const d = v3.copy(dir).applyQuaternion(qi.copy(this.quat).invert());
     const off = Math.acos(clamp(-d.z, -1, 1)), side = Math.hypot(d.x, d.y);
-    const rate = (e: number, acc: number, max: number) => Math.sign(e) * Math.min(max, Math.sqrt(2 * acc * 0.55 * Math.abs(e)), Math.abs(e) * 2.6);
+    const [k, fast, near] = this.guided ? [3, 2, 5] : [1, 1, 2.6]; // the autopilot swings the ship round faster
+    const rate = (e: number, acc: number, max: number) => Math.sign(e) * Math.min(max * fast, Math.sqrt(2 * acc * k * 0.55 * Math.abs(e)), Math.abs(e) * near);
     const px = side > 1e-6 ? (d.y / side) * off : off > 1 ? off : 0, py = side > 1e-6 ? (-d.x / side) * off : 0;
     out.set(rate(px, SHIP.twist.x, SHIP.spin.x), rate(py, SHIP.twist.y, SHIP.spin.y), 0);
     if (up && off < 0.5) {
@@ -397,6 +420,32 @@ export class Ship {
       case 'target': return this.targetDir ? out.copy(this.targetDir) : null;
       default: return null;
     }
+  }
+
+  // ---- the landing computer ------------------------------------------------------------------
+
+  private readonly brake = new Vector3();
+  /**
+   * The speed over the ground that brings the ship to its spot soonest: fast for as long as possible, then one strong and even push that ends at the wheels.
+   * Leaves the push it takes to follow that speed in `brake`.
+   */
+  private guide(rel: Vector3, out: Vector3): Vector3 {
+    const DOWN = 90, SOFT = 55, ACROSS = 60, EASY = 50, SLOPE = 0.35, up = this.around.up, G = this.glide!, brake = this.brake.set(0, 0, 0);
+    if (G.up) return out.copy(up).multiplyScalar(Math.min(6000, this.hottest(1.5e5)));
+    const h = Math.max(0, this.around.agl - SHIP_REST), way = w3.set(0, 0, 0);
+    let d = 0, along = 0;
+    if (G.spot) { way.copy(G.spot).applyQuaternion(this.sky.rot[this.ref]); way.addScaledVector(up, -way.dot(up)); d = way.length() * this.pos.length(); way.normalize(); }
+    const low = h < 1.5 && d < 12 ? 0 : clamp(SLOPE * (d - 4), 0, 4500), climbs = low > 0 && low < 4500 ? SLOPE : 0; // stays above a slope that leads down to the spot
+    if (d > 0.2) {
+      along = slowTo(d, ACROSS, EASY) * clamp(h - 0.4, 0, 1);
+      if (low > 3) along *= clamp(h / (low * 0.4), 0, 1);
+      if (d > 300) { const nose = w4.set(0, 0, -1).applyQuaternion(this.quat); along *= clamp((nose.addScaledVector(up, -nose.dot(up)).normalize().dot(way) - 0.4) * 2, 0.1, 1); } // nose first
+    }
+    const gap = h - low, fall = slowTo(gap, DOWN, SOFT), vz = (gap > 0 ? -0.7 - fall : slowTo(-gap, ACROSS, EASY)) - climbs * along;
+    out.copy(way).multiplyScalar(along).addScaledVector(up, vz);
+    brake.copy(up).multiplyScalar((clamp(-rel.dot(up) - climbs * along, 0, fall) * DOWN) / (SOFT + fall)).addScaledVector(way, (-clamp(rel.dot(way), 0, along) * ACROSS) / (EASY + along));
+    const v = out.length(), steep = v > 1 ? clamp(-vz / v, 0, 1) : 0, top = this.hottest(1.5e5 + 3e5 * steep * steep); // flat to the wind the dark belly takes more heat
+    return v > top ? out.multiplyScalar(top / v) : out;
   }
 
   // ---- flying with engines, air and ground ---------------------------------------------------
@@ -433,9 +482,16 @@ export class Ship {
       const down = want.dot(up) + vz, floor = -(0.9 + Math.max(0, agl - SHIP_REST) * 0.42);
       if (down < floor) vz += floor - down; // always arrives softly
       want.addScaledVector(up, vz);
-      const idle = this.throttle < 0.02 && cmd.lift <= 0 && !cmd.side && agl < SHIP_REST + 0.35;
-      const need = want.sub(rel).multiplyScalar(idle ? 0 : 1.7);
-      const lim = SHIP.hoverPush * (1 + Math.min(2, this.limit / 500)) * kick;
+      const G = this.glide;
+      if (G) this.guide(rel, want);
+      const idle = this.throttle < 0.02 && cmd.lift <= 0 && !cmd.side && agl < SHIP_REST + 0.35 && (!G || want.dot(up) < 0);
+      const need = want.sub(rel).multiplyScalar(idle ? 0 : G ? 3 : 1.7);
+      const lim = G ? 115 : SHIP.hoverPush * (1 + Math.min(2, this.limit / 500)) * kick;
+      if (G && !idle) need.add(this.brake);
+      if (G && need.length() > lim) { // stopping before the ground comes first
+        const most = G.up || rel.dot(up) < -30 ? lim : lim * 0.65, z = need.dot(up), lift = clamp(z, -most, most);
+        need.addScaledVector(up, -z).clampLength(0, Math.sqrt(lim * lim - lift * lift)).addScaledVector(up, lift);
+      }
       if (need.length() > lim) need.setLength(lim);
       if (idle) need.addScaledVector(up, -0.6 - a.g * 0.35);
       felt.copy(need).sub(g0);
@@ -591,12 +647,12 @@ export class Ship {
   // ---- light drive ---------------------------------------------------------------------------
 
   /** Seconds the drive keeps between the ship and any world ahead. */
-  get react() { return this.mode === 'star' ? 1.4 : 2.6; }
+  get react() { return this.guided ? 0.35 : this.mode === 'star' ? 1.4 : 2.6; }
   private atEdge = false;
-  private cruise(real: number, warp: number, cmd: Commands) {
-    this.turn(real, cmd);
-    const n = Math.max(1, Math.ceil(warp)), dt = (real * warp) / n;
+  private cruise(all: number, cmd: Commands) {
+    const n = Math.max(1, Math.ceil(all * 30 - 0.01)), dt = all / n;
     for (let i = 0; i < n; i++) {
+      this.turn(dt, cmd);
       const nose = v1.set(0, 0, -1).applyQuaternion(this.quat);
       const kick = cmd.boost ? BOOST : this.throttle;
       let limit = Infinity;
@@ -625,7 +681,7 @@ export class Ship {
       const want = this.limit * kick, aim = Math.max(1, Math.min(want, limit * (cmd.boost ? BOOST : 1)));
       if (want <= limit) this.limitedBy = null;
       // equal ratios feel equally smooth at every speed
-      const rate = aim > this.cruiseSpeed ? 1.5 : 3.2;
+      const rate = (aim > this.cruiseSpeed ? 1.5 : 3.2) * (this.guided ? 2.6 : 1);
       this.cruiseSpeed = Math.max(1, this.cruiseSpeed) * Math.pow(aim / Math.max(1, this.cruiseSpeed), ease(rate, dt));
       if (aim <= 1.01 && this.cruiseSpeed < 30) this.cruiseSpeed = 0;
       this.vel.copy(nose).multiplyScalar(this.cruiseSpeed);

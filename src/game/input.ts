@@ -43,7 +43,7 @@ export class Input {
       const a = (Object.keys(KEYS) as Action[]).find(k => KEYS[k] === code);
       if (!a) return;
       e.preventDefault();
-      if (!e.repeat) { this.down.add(code); this.onAction(a); }
+      if (!e.repeat || a === 'warpUp' || a === 'warpDown') { this.down.add(code); this.onAction(a); }
     });
     addEventListener('keyup', e => this.down.delete(e.code === 'ShiftRight' ? 'ShiftLeft' : e.code));
     addEventListener('blur', () => this.clear());

@@ -67,7 +67,7 @@ export const MISSIONS: Mission[] = [
     start: { kind: 'air', site: 'algiers', alt: 88e3, away: 4100e3, speed: 6600, heading: 35, climb: -150, mode: 'main', sun: 30 },
     steps: [
       { text: 'Raise the nose to about 40° and hold it there', hint: 'Watch the skin temperature. If it climbs too far, show more belly.', keys: ['noseUp'], done: g => g.ship.around.alt < 75e3 || g.ship.skin > 1100 },
-      { text: 'Slow down below 1 km/s without burning up', hint: 'This takes about ten minutes. Run time five times faster with this key.', keys: ['warpUp'], done: g => g.ship.around.vSurf < 1000 && g.ship.around.alt < 70e3 },
+      { text: 'Slow down below 1 km/s without burning up', hint: 'This takes about ten minutes. Run time faster with this key, or hold it.', keys: ['warpUp'], done: g => g.ship.around.vSurf < 1000 && g.ship.around.alt < 70e3 },
       { text: 'Switch to hovering and land anywhere on dry ground', hint: 'Press L to let the autopilot land, or fly to Algiers first.', keys: ['hover', 'land'], target: siteTarget(siteById('algiers')), done: g => g.ship.landed },
     ],
     end: 'Home. The hull is still warm.',

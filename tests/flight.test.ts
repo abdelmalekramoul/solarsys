@@ -29,7 +29,7 @@ function at(id: string, lat: number, lon: number, alt: number, speedEast = 0): S
   return s;
 }
 const run = (s: Ship, seconds: number, cmd = idle(), warp = 1, each?: (c: Commands) => void) => {
-  for (let i = 0; i < seconds * 60; i++) { const c = { ...cmd }; each?.(c); s.step(1 / 60, warp, c); }
+  for (let i = 0; i < seconds * 60; i++) { const c = { ...cmd }; each?.(c); s.step(warp / 60, c); }
 };
 
 test('hovering holds the ship still over the Moon, and it settles on its wheels', () => {
@@ -178,7 +178,7 @@ test('the ship cannot go further than 31 light-years from the Sun', () => {
   assert.equal(s.setMode('star'), null);
   s.setLevel(10); s.throttle = 1;
   let told = false;
-  for (let i = 0; i < 240 * 30; i++) { s.step(1 / 30, 1, idle()); told ||= s.events.some(e => e.type === 'edge'); }
+  for (let i = 0; i < 240 * 30; i++) { s.step(1 / 30, idle()); told ||= s.events.some(e => e.type === 'edge'); }
   assert.ok(told && Math.abs(s.place(new Vector3()).length() - REACH) < 0.1, `${s.place(new Vector3()).length()}`);
   s.goHome(0);
 });
@@ -220,7 +220,7 @@ test('a fixed orbit stays above one place for a day; around the Earth it is the 
     for (; sec < 300 && ap.on; sec++) run(s, 1, idle(), 1, c => ap.update(c));
     assert.ok(s.keep?.fixed, `${id}: ${ap.phase} ${ap.message} after ${sec} s`);
     assert.equal(s.keep.natural, day.natural, id);
-    for (let i = 0; i < 50; i++) s.step(1 / 60, 1e5, idle());
+    for (let i = 0; i < 50; i++) s.step(1e5 / 60, idle());
     const [lat, lon] = latLonFromDir(s.toBody(s.pos, new Vector3()));
     assert.ok(Math.abs(lon - 40) < 0.05 && Math.abs(lat - (day.natural ? 0 : 5)) < 0.05 && Math.abs(s.pos.length() / day.radius - 1) < 1e-4, `${id}: ${lat}, ${lon}, ${s.pos.length() / day.radius}`);
     if (day.natural) assert.ok(Math.abs(s.vel.lengthSq() * s.pos.length() / s.body.gm - 1) < 0.01, `${id} is held at the speed gravity asks for`);
@@ -235,11 +235,11 @@ test('a moving orbit runs at the right speed, and any engine command ends it', (
   assert.ok(s.keep && !s.keep.fixed && Math.abs(s.around.alt - 400e3) < 50, `${ap.message} at ${s.around.alt}`);
   assert.ok(Math.abs(s.vel.length() - 7672) < 10, `${s.vel.length()}`);
   let north = 0;
-  for (let i = 0; i < 600; i++) { s.step(1 / 60, 600, idle()); north = Math.max(north, latLonFromDir(s.toBody(s.pos, new Vector3()))[0]); }
+  for (let i = 0; i < 600; i++) { s.step(10, idle()); north = Math.max(north, latLonFromDir(s.toBody(s.pos, new Vector3()))[0]); }
   assert.ok(north > 89 && Math.abs(s.around.alt - 400e3) < 50);
   // time can also run backwards there
   const p = s.pos.clone();
-  s.step(1 / 60, 1000, idle()); s.step(1 / 60, -1000, idle());
+  s.step(1000 / 60, idle()); s.step(-1000 / 60, idle());
   assert.ok(p.distanceTo(s.pos) < 1);
   s.throttle = 0.5;
   run(s, 1);
@@ -267,4 +267,26 @@ test('changing the date keeps a parked ship on its spot', () => {
   const [lat, lon] = latLonFromDir(s.toBody(s.pos, new Vector3()));
   assert.ok(s.landed && Math.abs(lat - 18) < 1e-3 && Math.abs(lon - 77) < 1e-3);
   assert.ok(Math.abs(s.around.agl - SHIP_REST) < 0.1);
+});
+
+test('the autopilot is quick, arrives where it should and does not harm the ship', () => {
+  const trips: [string, Ship, (a: Autopilot) => string | null, number][] = [
+    ['orbit to the ground below', at('earth', 10, 20, 420e3, 7200), a => a.landHere(), 40],
+    ['orbit to Cape Canaveral', at('earth', 0, 0, 420e3, 7200), a => a.goTo(siteTarget(siteById('ksc'))), 52],
+    ['Earth orbit to Jezero on Mars', at('earth', 0, 0, 420e3, 7200), a => a.goTo(siteTarget(siteById('jezero'))), 55],
+    ['the other side of the Moon', at('moon', -20, -150, SHIP_REST), a => a.goTo(siteTarget(siteById('apollo17'))), 65],
+    ['Neptune to Pluto', at('neptune', 0, 0, 1e8, 3000), a => a.goTo(siteTarget(siteById('pluto'))), 50],
+    ['down to Titan', at('titan', 0, 0, 2e6, 1000), a => a.landHere(), 60],
+    ['3 km over the Moon to the ground', at('moon', 5, 5, 3000), a => a.landHere(), 16],
+    ['fast through the air to the ground', at('earth', 5, 5, 10000, 800), a => a.landHere(), 30],
+  ];
+  for (const [name, s, go, most] of trips) {
+    const ap = new Autopilot(s);
+    assert.equal(go(ap), null);
+    let ticks = 0, hit = 0;
+    for (; ticks < 200 * 30 && ap.on; ticks++) { const c = idle(); ap.update(c); s.step(1 / 30, c); for (const e of s.events) if (e.type === 'touchdown') hit = Math.max(hit, e.value); }
+    const off = ap.goal ? Autopilot.locate(s, ap.goal, new Vector3()) : 0;
+    console.log(`# ${name}: ${(ticks / 30).toFixed(0)} s, touches at ${hit.toFixed(1)} m/s, ${off.toFixed(0)} m off`);
+    assert.ok(s.landed && ticks / 30 < most && s.hullHealth > 99 && hit < 4 && off < 12, `${name}: ${(ticks / 30).toFixed(0)} s, ${ap.phase} ${ap.message}, hull ${s.hullHealth}, touch ${hit.toFixed(1)}, ${off.toFixed(0)} m off, ${s.crashed}`);
+  }
 });
